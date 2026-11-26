@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "year": 2026,
+  "calendars": [
+    {
+      "recipientId": "demo",
+      "days": {
+        "2026-12-01": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Welcome to a little season of wonder. Take a moment to enjoy the lights around you."
+            }
+          ]
+        },
+        "2026-12-02": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Make a cup of cocoa and share a favorite winter memory."
+            }
+          ]
+        },
+        "2026-12-03": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Today is a day for a little mystery."
+            },
+            {
+              "type": "poll",
+              "id": "winter-choice",
+              "requires": null,
+              "prompt": "Which winter treat would you choose?",
+              "choices": [
+                {
+                  "id": "cocoa",
+                  "label": "Hot cocoa"
+                },
+                {
+                  "id": "cookie",
+                  "label": "Cookies"
+                }
+              ]
+            },
+            {
+              "type": "riddle",
+              "id": "riddle",
+              "requires": "winter-choice",
+              "prompt": "What falls in winter but never gets hurt?",
+              "acceptedAnswers": [
+                "snow",
+                "snowflake",
+                "a snowflake"
+              ],
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "Think of something white and cold."
+                }
+              ]
+            },
+            {
+              "type": "message",
+              "id": "surprise",
+              "requires": "riddle",
+              "text": "You solved it! May your day sparkle like a snowflake."
+            }
+          ]
+        },
+        "2026-12-04": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Send a kind message to someone you appreciate."
+            },
+            {
+              "type": "email",
+              "id": "demo-email",
+              "requires": null,
+              "subject": "A fictional winter note",
+              "text": "This sample message is never actually sent."
+            },
+            {
+              "type": "message",
+              "id": "after-email",
+              "requires": "demo-email",
+              "text": "Check your imaginary inbox! This surprise appeared after the demo email was marked as sent."
+            }
+          ]
+        },
+        "2026-12-05": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "A tiny challenge and a festive surprise await!"
+            },
+            {
+              "type": "trivia",
+              "id": "trivia",
+              "requires": null,
+              "prompt": "How many points does a typical snowflake have?",
+              "choices": [
+                {
+                  "id": "four",
+                  "label": "Four"
+                },
+                {
+                  "id": "six",
+                  "label": "Six"
+                },
+                {
+                  "id": "eight",
+                  "label": "Eight"
+                }
+              ],
+              "correctChoiceId": "six",
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "It is the number of sides on a hexagon."
+                }
+              ]
+            },
+            {
+              "type": "gift",
+              "id": "gift",
+              "requires": "trivia",
+              "brand": "Imaginary Cocoa Shop",
+              "message": "A fictional treat to celebrate your success. This code has no monetary value.",
+              "amount": "One imaginary cocoa",
+              "giftRef": "demo-cocoa"
+            }
+          ]
+        },
+        "2026-12-06": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Put on a favorite winter song."
+            }
+          ]
+        },
+        "2026-12-07": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Find something beautiful outside."
+            }
+          ]
+        },
+        "2026-12-08": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Make a paper snowflake."
+            }
+          ]
+        },
+        "2026-12-09": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Share a joke with a friend."
+            }
+          ]
+        },
+        "2026-12-10": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Write down three things you are grateful for."
+            }
+          ]
+        },
+        "2026-12-11": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Look for a constellation in the evening sky."
+            }
+          ]
+        },
+        "2026-12-12": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Enjoy a quiet moment with a warm drink."
+            }
+          ]
+        },
+        "2026-12-13": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Pick a favorite holiday story."
+            }
+          ]
+        },
+        "2026-12-14": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Make something with your hands."
+            }
+          ]
+        },
+        "2026-12-15": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Take a walk and notice the little things."
+            }
+          ]
+        },
+        "2026-12-16": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Call someone who makes you smile."
+            }
+          ]
+        },
+        "2026-12-17": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Invent a festive cookie shape."
+            }
+          ]
+        },
+        "2026-12-18": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Leave a kind note for someone."
+            }
+          ]
+        },
+        "2026-12-19": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Take a photo of a winter detail."
+            }
+          ]
+        },
+        "2026-12-20": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Make up a short winter poem."
+            }
+          ]
+        },
+        "2026-12-21": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Choose a song for a holiday playlist."
+            }
+          ]
+        },
+        "2026-12-22": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Tell someone your favorite memory of the year."
+            }
+          ]
+        },
+        "2026-12-23": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Make a wish for the coming year."
+            }
+          ]
+        },
+        "2026-12-24": {
+          "blocks": [
+            {
+              "type": "message",
+              "id": "note",
+              "requires": null,
+              "text": "Happy holidays! Thank you for sharing this countdown."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

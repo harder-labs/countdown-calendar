@@ -1,0 +1,386 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Countdown Calendar season (initial demo schema)",
+  "description": "The server additionally checks recipient IDs, dates, challenge gates, choices and gift references.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "year",
+    "calendars"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "year": {
+      "type": "integer",
+      "minimum": 2000,
+      "maximum": 9998
+    },
+    "calendars": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/calendar"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "requires": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "choices": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "label": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      }
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 10
+    },
+    "hints": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "afterAttempts",
+          "text"
+        ],
+        "properties": {
+          "afterAttempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "url",
+        "label"
+      ],
+      "properties": {
+        "type": {
+          "const": "link"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "format": "uri"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "trivia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "prompt",
+        "choices",
+        "correctChoiceId"
+      ],
+      "properties": {
+        "type": {
+          "const": "trivia"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "prompt": {
+          "$ref": "#/$defs/text"
+        },
+        "maxAttempts": {
+          "$ref": "#/$defs/maxAttempts"
+        },
+        "hints": {
+          "$ref": "#/$defs/hints"
+        },
+        "choices": {
+          "$ref": "#/$defs/choices"
+        },
+        "correctChoiceId": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "poll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "prompt",
+        "choices"
+      ],
+      "properties": {
+        "type": {
+          "const": "poll"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "prompt": {
+          "$ref": "#/$defs/text"
+        },
+        "choices": {
+          "$ref": "#/$defs/choices"
+        }
+      }
+    },
+    "riddle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "prompt",
+        "acceptedAnswers"
+      ],
+      "properties": {
+        "type": {
+          "const": "riddle"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "prompt": {
+          "$ref": "#/$defs/text"
+        },
+        "maxAttempts": {
+          "$ref": "#/$defs/maxAttempts"
+        },
+        "hints": {
+          "$ref": "#/$defs/hints"
+        },
+        "acceptedAnswers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    },
+    "gift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "brand",
+        "message",
+        "amount",
+        "giftRef"
+      ],
+      "properties": {
+        "type": {
+          "const": "gift"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "brand": {
+          "$ref": "#/$defs/text"
+        },
+        "message": {
+          "$ref": "#/$defs/text"
+        },
+        "amount": {
+          "$ref": "#/$defs/text"
+        },
+        "giftRef": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blocks"
+      ],
+      "properties": {
+        "blocks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/message"
+              },
+              {
+                "$ref": "#/$defs/link"
+              },
+              {
+                "$ref": "#/$defs/trivia"
+              },
+              {
+                "$ref": "#/$defs/poll"
+              },
+              {
+                "$ref": "#/$defs/riddle"
+              },
+              {
+                "$ref": "#/$defs/gift"
+              },
+              {
+                "$ref": "#/$defs/email"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "calendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipientId",
+        "days"
+      ],
+      "properties": {
+        "recipientId": {
+          "$ref": "#/$defs/id"
+        },
+        "days": {
+          "type": "object",
+          "minProperties": 24,
+          "maxProperties": 24,
+          "patternProperties": {
+            "^\\d{4}-12-(0[1-9]|1[0-9]|2[0-4])$": {
+              "$ref": "#/$defs/day"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "email": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "subject",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "email"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    }
+  }
+}

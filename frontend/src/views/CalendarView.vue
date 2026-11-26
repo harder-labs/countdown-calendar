@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { request, errorMessage, type Calendar, type Profile } from '../api'
+const route = useRoute()
+const calendar = ref<Calendar>(); const profile = ref<Profile>(); const error = ref(''); const loading = ref(false)
+const count = computed(() => calendar.value?.items.filter(i => i.state === 'opened').length ?? 0)
+const today = computed(() => Number(calendar.value?.localDate.slice(-2)))
+async function load() {
+  loading.value = true; error.value = ''
+  try { profile.value = await request<Profile>('/me'); calendar.value = await request<Calendar>(`/years/${route.params.year ?? profile.value.year}/calendar`) }
+  catch (e) { error.value = errorMessage(e) } finally { loading.value = false }
+}
+onMounted(load)
+</script>
+<template>
+  <div class="hero">
+    <div class="ornament" aria-hidden="true">✳</div>
+    <p class="eyebrow">A little joy behind every door</p>
+    <h1>The December<br/><em>Countdown</em></h1>
+    <p>Twenty-four days of small surprises, warm wishes, and a little winter magic.</p>
+  </div>
+  <div v-if="loading" class="notice" role="status">Preparing your calendar…</div>
+  <div v-else-if="error" class="notice" role="alert">{{ error }} <button class="primary" @click="load">Try again</button></div>
+  <template v-else-if="calendar && profile">
+    <section class="progress-panel" aria-label="Calendar progress">
+      <div><p class="eyebrow">December {{ calendar.year }}</p><h2>Welcome, {{ profile.displayName }}!</h2><p class="muted">{{ count }} of 24 doors opened</p></div>
+      <div class="progress-ring" :style="{'--progress': `${count / 24 * 100}%`}" aria-hidden="true"><span>{{ count }}<small>/24</small></span></div>
+      <progress class="sr-only" aria-label="Doors opened" :value="count" max="24">{{ count }} of 24</progress>
+    </section>
+    <div class="demo-banner"><span class="demo-dot"></span><span><strong>Public demo</strong> · It’s December 5 in this fictional calendar. Try a door or two!</span></div>
+    <section aria-label="December doors" class="doors">
+      <component :is="door.state === 'locked' ? 'div' : 'RouterLink'" v-for="door in calendar.items" :key="door.day"
+        :to="door.state === 'locked' ? undefined : `/years/${calendar.year}/days/${door.day}`"
+        class="door" :class="[door.state, { today: door.day === today }]" :aria-label="door.state === 'locked' ? undefined : `December ${door.day}, ${door.state}`">
+        <span class="door-top" aria-hidden="true">{{ door.state === 'opened' ? '✓' : door.state === 'locked' ? '◇' : '✦' }}</span>
+        <span class="door-number">{{ door.day }}</span>
+        <span class="door-label">{{ door.day === today && door.state !== 'opened' ? 'Today' : door.state === 'opened' ? 'Opened' : door.state === 'locked' ? 'Locked' : 'Open' }}</span>
+      </component>
+    </section>
+    <p class="calendar-note">New doors open at midnight. Opened doors can be revisited anytime during the season.</p>
+  </template>
+</template>

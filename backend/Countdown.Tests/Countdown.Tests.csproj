@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+    <ProjectReference Include="../Countdown.Core/Countdown.Core.csproj" />
+    <Content Include="../../content/examples/demo-season.json" Link="demo-season.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

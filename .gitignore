@@ -55,3 +55,21 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Local planning and private operator inputs
+/implementation-plan.md
+/private/
+/.local/
+**/.env.*
+!**/.env.example
+**/appsettings.Local.json
+
+# Frontend and generated web assets
+node_modules/
+frontend/dist/
+backend/Countdown.Api/wwwroot/
+*.tsbuildinfo
+
+# Local browser test artifacts and compiled infrastructure templates
+/.playwright-mcp/
+/infra/demo.json
