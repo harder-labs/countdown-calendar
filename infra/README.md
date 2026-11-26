@@ -14,6 +14,8 @@ For temporary private-image testing, pass `registryServer` and `registryIdentity
 
 These resources are billable while deployed. For a temporary demo, remove the dedicated resource group and associated DNS records when finished.
 
+The demo template disables persistent application log storage by setting the environment log destination to null (the representation Azure's API expects). Live log streaming is still available. The HTTPS smoke test also verifies HSTS and secure demo session cookies.
+
 ## Private family deployment (planned)
 
 The private deployment is not supported by the current release. Before launch, implement and verify private Azure Blob Storage for all content and state, allowlisted email magic links and admin/recipient authorization, rich browser-based authoring and publication, isolated test calendars, authorized media and gifts, and notifications for iOS and Android. One warm app replica runs a lightweight background reminder service; no separate scheduled job or Table Storage is needed. Email blocks can reveal subsequent content after the app hands off the email without waiting for delivery confirmations. Deploy in its own resource group with a managed identity, storage, email and push configuration. Use a separate HTTPS domain. Keep private data out of Git and all image layers, back it up privately, and remove the seasonal resource group after the approved cutoff and verified export.

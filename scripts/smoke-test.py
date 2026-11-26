@@ -23,6 +23,11 @@ def call(path, body=None, expected=200, opener=client):
         assert response.status == expected, (path, response.status, expected)
         if path.startswith('/api/'):
             assert response.headers.get('Cache-Control') == 'no-store', path
+        if origin.startswith('https://'):
+            assert 'max-age=31536000' in response.headers.get('Strict-Transport-Security', ''), path
+            for cookie in response.headers.get_all('Set-Cookie', []):
+                if cookie.startswith('countdown-demo='):
+                    assert all(flag in cookie.lower() for flag in ('secure', 'httponly', 'samesite=strict')), path
         data = response.read()
         if response.headers.get('Content-Type', '').startswith('application/json') and data:
             return json.loads(data)

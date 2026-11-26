@@ -33,7 +33,8 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
       }
     ]
     appLogsConfiguration: {
-      destination: 'none'
+      // The Azure API expects a null destination for no persisted logs.
+      destination: null
     }
   }
 }
