@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { request, errorMessage, type Day, type Attempt, type AttemptResponse } from '../api'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, request, errorMessage, type Day, type Attempt, type AttemptResponse } from '../api'
 import ChallengeBlock from '../components/ChallengeBlock.vue'
-const route = useRoute(); const year = Number(route.params.year); const number = Number(route.params.day)
+const route = useRoute(); const router = useRouter(); const year = Number(route.params.year); const number = Number(route.params.day)
 const day = ref<Day>(); const error = ref(''); const busy = ref(false); const feedback = ref(''); const copied = ref('')
 let pending: { id: string; attempt: Attempt } | undefined
 const path = `/years/${year}/days/${number}`
+function handleError(e: unknown) { if (e instanceof ApiError && e.status === 401) { day.value = undefined; void router.replace({ path: '/login', query: { returnPath: route.path } }) } else error.value = errorMessage(e) }
 async function load() {
   busy.value = true; error.value = ''
   try { day.value = await request<Day>(`${path}/open`, {}) }
-  catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
+  catch (e) { handleError(e) } finally { busy.value = false }
 }
 async function submit(id: string, answer: { choiceId?: string; textAnswer?: string }) {
   busy.value = true; error.value = ''; feedback.value = ''
@@ -23,14 +24,28 @@ async function submit(id: string, answer: { choiceId?: string; textAnswer?: stri
     focusId = response.day.blocks.find(block => !previous.has(block.id))?.id ?? id
     feedback.value = response.outcome === 'incorrect' ? 'Not quite! Give it another try.' : 'Wonderful! Your progress has been saved.'
   }
-  catch (e) { error.value = errorMessage(e) } finally {
+  catch (e) { handleError(e) } finally {
     busy.value = false
     await nextTick()
     document.getElementById(`block-${focusId}`)?.focus()
   }
 }
+async function sendEmail(id: string) {
+  busy.value = true; error.value = ''
+  try {
+    const previous = new Set(day.value?.blocks.map(block => block.id))
+    day.value = await request<Day>(path + '/emails/' + id + '/send', {})
+    const reveal = day.value.blocks.find(block => !previous.has(block.id))?.id ?? id
+    await nextTick(); document.getElementById('block-' + reveal)?.focus()
+  } catch (e) { handleError(e) } finally { busy.value = false }
+}
 async function copy(code: string) { try { await navigator.clipboard.writeText(code); copied.value = 'Code copied.' } catch { copied.value = 'Select the code to copy it manually.' } }
-onMounted(load)
+async function resume() {
+  if (document.visibilityState !== 'visible' || busy.value || !day.value) return
+  try { day.value = await request<Day>(path) } catch (e) { handleError(e) }
+}
+onMounted(() => { void load(); document.addEventListener('visibilitychange', resume) })
+onUnmounted(() => document.removeEventListener('visibilitychange', resume))
 </script>
 <template>
   <RouterLink :to="`/years/${year}`" class="back">← All doors</RouterLink>
@@ -42,7 +57,7 @@ onMounted(load)
       <p v-if="block.type === 'message'" class="message-text">{{ block.text }}</p>
       <a v-else-if="block.type === 'link'" :href="block.url" target="_blank" rel="noopener noreferrer" class="link-button">{{ block.label }} ↗</a>
       <template v-else-if="block.type === 'gift'"><p class="eyebrow">✦ A special surprise</p><h2>{{ block.brand }}</h2><h3>{{ block.amount }}</h3><p>{{ block.text }}</p><code v-if="block.code">{{ block.code }}</code><button v-if="block.code" class="primary" @click="copy(block.code)">Copy code</button><p role="status">{{ copied }}</p></template>
-      <template v-else-if="block.type === 'email'"><p class="eyebrow">A little email</p><h2>{{ block.emailSent ? 'Demo email sent' : 'Preparing a demo email' }}</h2><p>No real email is sent in this fictional calendar.</p></template>
+      <template v-else-if="block.type === 'email'"><p class="eyebrow">A little email</p><h2>{{ block.emailSent ? (day.mode === 'demo' ? 'Demo email sent' : 'Email sent') : 'An email surprise' }}</h2><p v-if="day.mode === 'demo'">No real email is sent in this fictional calendar.</p><p v-else-if="block.emailSent">Check your inbox when you're ready.</p><button v-else class="primary" :disabled="busy" @click="sendEmail(block.id)">Send this email</button></template>
       <ChallengeBlock v-else :block="block" :busy="busy" @answer="submit" />
     </article>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>

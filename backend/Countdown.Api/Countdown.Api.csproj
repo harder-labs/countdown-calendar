@@ -8,4 +8,8 @@
     <ProjectReference Include="../Countdown.Core/Countdown.Core.csproj" />
     <Content Include="../../content/examples/demo-season.json" Link="demo-season.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
+  </ItemGroup>
 </Project>

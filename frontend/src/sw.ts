@@ -13,5 +13,5 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 // Cache only public app-shell assets; no API responses or private media.
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-  allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/settings(?:\?.*)?$/]
+  allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
 }))

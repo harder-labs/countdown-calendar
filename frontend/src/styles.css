@@ -572,3 +572,10 @@ footer span {
     transition:none!important;
   }
 }
+
+.admin-story { max-width: 720px; }
+.admin-fields { display: grid; gap: 10px; margin: 12px 0; }
+.admin-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.admin-check input { width: 20px; height: 20px; accent-color: var(--pine); }
+.secondary { min-height: 44px; padding: 9px 14px; border: 1px solid var(--muted); border-radius: 8px; background: transparent; color: var(--pine); font-weight: 600; }
+.account-id { overflow-wrap: anywhere; }

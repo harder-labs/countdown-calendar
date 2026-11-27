@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { request, errorMessage, type Calendar, type Profile } from '../api'
-const route = useRoute()
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, request, errorMessage, type Calendar, type Profile } from '../api'
+const route = useRoute(); const router = useRouter()
 const calendar = ref<Calendar>(); const profile = ref<Profile>(); const error = ref(''); const loading = ref(false)
 const count = computed(() => calendar.value?.items.filter(i => i.state === 'opened').length ?? 0)
 const today = computed(() => Number(calendar.value?.localDate.slice(-2)))
 async function load() {
+  if (loading.value) return
   loading.value = true; error.value = ''
   try { profile.value = await request<Profile>('/me'); calendar.value = await request<Calendar>(`/years/${route.params.year ?? profile.value.year}/calendar`) }
-  catch (e) { error.value = errorMessage(e) } finally { loading.value = false }
+  catch (e) { if (e instanceof ApiError && e.status === 401) await router.replace({ path: '/login', query: { returnPath: route.path } }); else error.value = errorMessage(e) } finally { loading.value = false }
 }
-onMounted(load)
+function resume() { if (document.visibilityState === 'visible') void load() }
+onMounted(() => { void load(); document.addEventListener('visibilitychange', resume) })
+onUnmounted(() => document.removeEventListener('visibilitychange', resume))
 </script>
 <template>
   <div class="hero">
@@ -28,7 +31,8 @@ onMounted(load)
       <div class="progress-ring" :style="{'--progress': `${count / 24 * 100}%`}" aria-hidden="true"><span>{{ count }}<small>/24</small></span></div>
       <progress class="sr-only" aria-label="Doors opened" :value="count" max="24">{{ count }} of 24</progress>
     </section>
-    <div class="demo-banner"><span class="demo-dot"></span><span><strong>Public demo</strong> · It’s December 5 in this fictional calendar. Try a door or two!</span></div>
+    <div v-if="profile.mode === 'demo'" class="demo-banner"><span class="demo-dot"></span><span><strong>Public demo</strong> · It’s December 5 in this fictional calendar. Try a door or two!</span></div>
+    <div v-else-if="profile.isTest" class="demo-banner"><span class="demo-dot"></span><span><strong>Test calendar</strong> · Simulated date: {{ calendar.localDate }}</span></div>
     <section aria-label="December doors" class="doors">
       <component :is="door.state === 'locked' ? 'div' : 'RouterLink'" v-for="door in calendar.items" :key="door.day"
         :to="door.state === 'locked' ? undefined : `/years/${calendar.year}/days/${door.day}`"

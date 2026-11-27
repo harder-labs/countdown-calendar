@@ -2,7 +2,7 @@
 
 An open-source, installable Advent-style countdown calendar for sharing little surprises, messages, and activities. Built with Vue 3, TypeScript, Vite, and ASP.NET Core on .NET 10.
 
-**Project status:** Initial working public demo. Private family accounts, durable cloud storage, authoring, media and reminder delivery are planned but not yet implemented. Do not use this version for real private content or gift codes.
+**Project status:** Public demo and private-mode foundation. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, basic recipient management and email-gated reveals are implemented. The rich content editor, media uploads, gift email and scheduled reminders/push remain in development. Do not use this version for a live family launch until those features and real-device checks are complete.
 
 ## Try the demo locally
 
@@ -52,12 +52,32 @@ With the built demo running at port 8080:
 python3 scripts/smoke-test.py http://localhost:8080
 ```
 
+### Private mode integration tests
+
+CI starts a disposable Azurite Blob emulator and runs the private HTTP integration suite, including simultaneous magic-link exchange, role and recipient isolation, test clocks/reset, conditional progress updates, email gating and restart/revocation. To run it locally:
+
+```sh
+docker run --rm -d --name countdown-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/Countdown.Tests/Countdown.Tests.csproj
+docker stop countdown-azurite
+```
+
+Use a fresh, disposable emulator for these tests. The optional live Azure adapter smoke test requires a dedicated disposable storage account and `COUNTDOWN_AZURE_BLOB_TEST_URI`; it uses Azure CLI identity rather than shared keys.
+
+### Try private sign-in locally
+
+```sh
+docker compose -f compose.private-test.yaml up --build
+```
+
+Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and request a link for `admin@example.test`. This explicit Development-only loopback mode writes fictional email to a local mailbox inside the container, never to the internet. Inspect it with `docker compose -f compose.private-test.yaml exec private-test ls /tmp/countdown-test-mail`, then read the named JSON file using `cat` through the same command. Open the captured link and confirm. Create fictional recipients/test calendars in the dashboard. The editor is not yet implemented, so upload initial validated season content separately (see the deployment notes). Stop with `docker compose -f compose.private-test.yaml down`.
+
 ## How it works
 
 - `frontend/` — Vue routes, calendar and story views, installable web app shell. The service worker caches only public app assets, never API responses.
 - `backend/Countdown.Core/` — typed content definitions, season validation, date availability, challenge rules and explicit safe projections.
-- `backend/Countdown.Api/` — same-origin HTTP API, demo browser sessions, progress, and production static file hosting.
-- `backend/Countdown.Tests/` — date, gate, retry, reward and schema tests.
+- `backend/Countdown.Api/` — same-origin HTTP API, independent demo and private modes, Blob persistence, magic links, admin account management, email sender, and static hosting.
+- `backend/Countdown.Tests/` — core rules and private-mode integration tests.
 - `content/` — versioned JSON Schema and the fictional, 24-door demo season. The server also validates semantic rules not expressible by the schema.
 - `infra/` — deployment notes for separate public and private environments.
 
@@ -65,9 +85,9 @@ The browser receives only the blocks it is allowed to see. Earlier challenge com
 
 ## Hosting and private data
 
-The intended hosting is Azure Container Apps with a public demo and a separately configured private family instance. The current image requires explicit `Calendar__Mode=Demo`; it will refuse to start in any other mode. For publicly hosted HTTPS demos, set `Calendar__PublicOrigin` to the final HTTPS origin so the cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
+The intended hosting is Azure Container Apps with a public demo and a separately configured private family instance. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), or `PrivateTest` (local-only Development, Azurite and a captured test mailbox). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
 
-Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. The planned private mode will use role-scoped email magic links, private Azure Blob Storage for both content and state, a rich admin dashboard and isolated test calendars. A lightweight reminder worker in the private app will send email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
+Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. Private mode uses role-scoped email magic links and one private Blob account for content and state; the planned lightweight reminder worker will send email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
 
 ## License
 

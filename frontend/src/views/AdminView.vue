@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ApiError, request, errorMessage } from '../api'
+interface Recipient {
+  id: string; email: string; displayName: string; timeZone: string; active: boolean
+  isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
+}
+const router = useRouter()
+const recipients = ref<Recipient[]>([]); const loading = ref(false); const error = ref(''); const feedback = ref('')
+const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
+const clocks = reactive<Record<string, string>>({})
+const busy = ref(false)
+function handle(e: unknown) {
+  if (e instanceof ApiError && e.status === 401) void router.replace('/admin/login')
+  else error.value = errorMessage(e)
+}
+async function load() {
+  loading.value = true; error.value = ''
+  try {
+    await request('/admin/me')
+    recipients.value = await request<Recipient[]>('/admin/recipients')
+    for (const a of recipients.value) clocks[a.id] = a.testNow?.slice(0, 16) ?? ''
+  } catch (e) { handle(e) } finally { loading.value = false }
+}
+async function act(fn: () => Promise<unknown>, msg: string) {
+  busy.value = true; error.value = ''; feedback.value = ''
+  try { await fn(); feedback.value = msg; await load() } catch (e) { handle(e) } finally { busy.value = false }
+}
+const instant = (value: string) => value ? new Date(value + 'Z').toISOString() : null
+async function create() {
+  await act(() => request('/admin/recipients', { ...input, testNow: input.isTest ? instant(input.testNow) : null }), 'Recipient created.')
+  if (!error.value) { input.email = ''; input.displayName = '' }
+}
+function save(a: Recipient) { return act(() => request('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.') }
+function clock(a: Recipient) { return act(() => request('/admin/recipients/' + a.id + '/test-clock', { testNow: instant(clocks[a.id] ?? '') }), 'Test clock updated.') }
+function action(a: Recipient, name: 'reset' | 'revoke') {
+  if (!window.confirm(name === 'reset' ? 'Reset this test calendar’s progress?' : 'Revoke all sign-in links and sessions for this recipient?')) return
+  return act(() => request('/admin/recipients/' + a.id + '/' + name, {}), name === 'reset' ? 'Test progress reset.' : 'Sessions revoked.')
+}
+async function signOut() {
+  try { await request('/auth/logout', { purpose: 'admin' }); await router.replace('/admin/login') } catch (e) { handle(e) }
+}
+onMounted(load)
+</script>
+<template>
+  <div class="day-hero"><p class="eyebrow">Private administrator</p><h1>Calendar management</h1><p>Manage recipients and isolated test calendars.</p></div>
+  <section class="story admin-story">
+    <p v-if="loading" class="notice" role="status">Loading recipients…</p>
+    <p v-if="error" class="notice" role="alert">{{ error }}</p>
+    <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
+    <article class="block">
+      <h2>Create a recipient</h2>
+      <form class="admin-fields" @submit.prevent="create">
+        <label class="input-label">Display name<input v-model="input.displayName" required maxlength="100"/></label>
+        <label class="input-label">Email address<input v-model="input.email" type="email" required maxlength="254"/></label>
+        <label class="input-label">IANA time zone<input v-model="input.timeZone" required placeholder="America/Chicago"/></label>
+        <label class="admin-check"><input v-model="input.isTest" type="checkbox"/> Isolated test calendar</label>
+        <label v-if="input.isTest" class="input-label">Simulated date and time (UTC)<input type="datetime-local" v-model="input.testNow"/></label>
+        <button type="submit" class="primary" :disabled="busy">Create recipient</button>
+      </form>
+    </article>
+    <article v-for="a in recipients" :key="a.id" class="block">
+      <h2>{{ a.displayName }} <small v-if="a.isTest">· Test</small></h2>
+      <p class="muted">{{ a.email }}</p>
+      <p class="small">Calendar ID: <code class="account-id">{{ a.id }}</code></p>
+      <form class="admin-fields" @submit.prevent="save(a)">
+        <label class="input-label">Display name<input v-model="a.displayName" required maxlength="100"/></label>
+        <label class="input-label">Time zone<input v-model="a.timeZone" required/></label>
+        <label class="admin-check"><input type="checkbox" v-model="a.active"/> Account active</label>
+        <label class="admin-check"><input type="checkbox" v-model="a.automaticEmail"/> Automatically send calendar email blocks</label>
+        <button class="primary" :disabled="busy" type="submit">Save recipient</button>
+      </form>
+      <form v-if="a.isTest" class="admin-fields" @submit.prevent="clock(a)">
+        <label class="input-label">Simulated date and time (UTC)<input v-model="clocks[a.id]" type="datetime-local"/></label>
+        <button class="primary" :disabled="busy" type="submit">Set test clock</button>
+        <button class="secondary" :disabled="busy" type="button" @click="action(a, 'reset')">Reset test progress</button>
+      </form>
+      <button class="secondary" :disabled="busy" @click="action(a, 'revoke')">Revoke sign-in sessions</button>
+    </article>
+    <article class="block"><h2>Calendar content</h2><p>Recipient management is ready. The visual block editor and publishing dashboard are the next milestone; currently an operator publishes a validated private season to Blob Storage.</p></article>
+    <button class="primary back-button" @click="signOut">Sign out of administration</button>
+  </section>
+</template>

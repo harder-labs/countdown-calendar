@@ -1,0 +1,26 @@
+# Local-only fictional private deployment. Never use this override for an internet-facing app.
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+    volumes:
+      - private-test-data:/data
+    ports:
+      - "127.0.0.1:10000:10000"
+  private-test:
+    build: .
+    depends_on:
+      - azurite
+    restart: on-failure:3
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Calendar__Mode: PrivateTest
+      Calendar__PublicOrigin: http://localhost:8082
+      Calendar__Year: 2026
+      Calendar__AdminEmail: admin@example.test
+      Storage__ConnectionString: UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite
+      Email__TestMailbox: /tmp/countdown-test-mail
+    ports:
+      - "127.0.0.1:8082:8080"
+volumes:
+  private-test-data:

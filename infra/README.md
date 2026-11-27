@@ -16,6 +16,29 @@ These resources are billable while deployed. For a temporary demo, remove the de
 
 The demo template disables persistent application log storage by setting the environment log destination to null (the representation Azure's API expects). Live log streaming is still available. The HTTPS smoke test also verifies HSTS and secure demo session cookies.
 
-## Private family deployment (planned)
+## Private family deployment (foundation; not yet launch-ready)
 
-The private deployment is not supported by the current release. Before launch, implement and verify private Azure Blob Storage for all content and state, allowlisted email magic links and admin/recipient authorization, rich browser-based authoring and publication, isolated test calendars, authorized media and gifts, and notifications for iOS and Android. One warm app replica runs a lightweight background reminder service; no separate scheduled job or Table Storage is needed. Email blocks can reveal subsequent content after the app hands off the email without waiting for delivery confirmations. Deploy in its own resource group with a managed identity, storage, email and push configuration. Use a separate HTTPS domain. Keep private data out of Git and all image layers, back it up privately, and remove the seasonal resource group after the approved cutoff and verified export.
+Private mode now supports Blob-backed accounts, hashed single-use email links, separate recipient/admin sessions, persistent progress, test clocks/reset, gift ownership and email-gated blocks. The private deployment template, rich authoring, media and reminder/push delivery are still in development. Use a separate resource group, HTTPS domain, and storage account. The eventual private deployment uses one warm app replica and a lightweight in-process reminder service, not a separate scheduled job or Table Storage.
+
+### Private app runtime configuration
+
+| Setting | Purpose |
+| --- | --- |
+| `Calendar__Mode=Private` | Enable private mode; never falls back to demo content. |
+| `Calendar__PublicOrigin` | Exact HTTPS origin for links, cookie and host/origin checks. |
+| `Calendar__Year` | Active season year, explicit. |
+| `Calendar__Cutoff` | Optional ISO date; defaults to Dec 31 of the active year. |
+| `Calendar__AdminEmail` | Bootstrap administrator's allowlisted email (private input). |
+| `Storage__ServiceUri` | HTTPS Azure Blob service endpoint. |
+| `Email__From` | Resend-verified sender. |
+| `Email__ApiKey` | Resend secret, supplied as an app secret. |
+
+Use an app system-assigned managed identity with Storage Blob Data Contributor access scoped to the dedicated storage account. Provision private containers named `content`, `media`, and `state` before starting the app. Disable anonymous access and shared keys; enable versioning and soft delete for recovery. Production does not accept storage connection strings or a test mailbox. The bootstrap administrator is created on first startup; changing that email in configuration does not silently replace the existing account. The private app refuses to start when required configuration or containers are missing.
+
+During the initial foundation phase, sign in through `/admin/login` and create recipients, including test calendars with their own simulated UTC clock. Use the opaque calendar IDs displayed in the dashboard as `recipientId` fields in private season JSON. An operator can initially upload a validated season to the `content` container at `<year>/published.json` and separate gifts to `<year>/gifts.json` (object mapping gift references to `{recipientId,date,blockId,code}`). Keep these files outside the public repo. For example, from a signed-in operator's shell:
+
+```sh
+az storage blob upload --auth-mode login --account-name "$STORAGE_ACCOUNT" --container-name content --name 2026/published.json --file "$PRIVATE_SEASON_FILE" --overwrite false
+```
+
+Do not overwrite live content in this foundation release; the forthcoming publishing editor will enforce draft/version and frozen-day checks. Account and session records, progress, and dispatch claims are maintained by the application under `state`. No recipient can choose their own ID or clock. After submission of an email block, the dependent content unlocks without needing any delivery receipt; failures remain pending and can be retried. The app's background retry/daily reminder service is the next delivery milestone. Keep all secrets and personal data outside Git and image layers, back up privately, and remove the seasonal resource group only after the approved cutoff and verified export.
