@@ -22,7 +22,11 @@ if (!isDemo)
 }
 else builder.Services.AddMemoryCache(options => options.SizeLimit = 5000);
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull);
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    options.SerializerOptions.AllowOutOfOrderMetadataProperties = true;
+});
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 16 * 1024);
 builder.Services.AddRateLimiter(options =>
 {
@@ -48,8 +52,14 @@ app.Use(async (context, next) =>
         if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
         {
             var expected = publicOrigin ?? $"{context.Request.Scheme}://{context.Request.Host}";
-            if (context.Request.Headers.Origin != expected || context.Request.Headers["X-Countdown-Request"] != "1" || !context.Request.HasJsonContentType())
+            var photo = !isDemo && HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/api/admin/media";
+            if (context.Request.Headers.Origin != expected || context.Request.Headers["X-Countdown-Request"] != "1" || !(photo ? PrivateMedia.AllowedContentType(context.Request.ContentType) : context.Request.HasJsonContentType()))
             { context.Response.StatusCode = 403; return; }
+            if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            {
+                if (photo) limit.MaxRequestBodySize = PrivateMedia.MaxUploadBytes;
+                else if (!isDemo && HttpMethods.IsPut(context.Request.Method) && context.Request.Path == "/api/admin/season/draft") limit.MaxRequestBodySize = 4_000_000;
+            }
         }
     }
     try { await next(); }

@@ -2,11 +2,13 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, errorMessage } from '../api'
+import CalendarEditor from '../components/admin/CalendarEditor.vue'
 interface Recipient {
   id: string; email: string; displayName: string; timeZone: string; active: boolean
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
 }
 const router = useRouter()
+const ready = ref(false); const year = ref(2026); const tab = ref<'calendar'|'recipients'>('calendar')
 const recipients = ref<Recipient[]>([]); const loading = ref(false); const error = ref(''); const feedback = ref('')
 const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
 const clocks = reactive<Record<string, string>>({})
@@ -18,8 +20,8 @@ function handle(e: unknown) {
 async function load() {
   loading.value = true; error.value = ''
   try {
-    await request('/admin/me')
-    recipients.value = await request<Recipient[]>('/admin/recipients')
+    year.value = (await request<{year:number}>('/admin/me')).year
+    recipients.value = await request<Recipient[]>('/admin/recipients'); ready.value = true
     for (const a of recipients.value) clocks[a.id] = a.testNow?.slice(0, 16) ?? ''
   } catch (e) { handle(e) } finally { loading.value = false }
 }
@@ -49,6 +51,9 @@ onMounted(load)
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
+    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button></div>
+    <CalendarEditor v-if="ready" v-show="tab==='calendar'" :recipients="recipients" :year="year" @unauthorized="router.replace('/admin/login')"/>
+    <template v-if="tab==='recipients'">
     <article class="block">
       <h2>Create a recipient</h2>
       <form class="admin-fields" @submit.prevent="create">
@@ -78,7 +83,7 @@ onMounted(load)
       </form>
       <button class="secondary" :disabled="busy" @click="action(a, 'revoke')">Revoke sign-in sessions</button>
     </article>
-    <article class="block"><h2>Calendar content</h2><p>Recipient management is ready. The visual block editor and publishing dashboard are the next milestone; currently an operator publishes a validated private season to Blob Storage.</p></article>
+    </template>
     <button class="primary back-button" @click="signOut">Sign out of administration</button>
   </section>
 </template>

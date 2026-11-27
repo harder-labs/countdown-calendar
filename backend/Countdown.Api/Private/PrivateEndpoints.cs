@@ -14,6 +14,8 @@ public static class PrivateEndpoints
         var accounts = app.Services.GetRequiredService<PrivateAccounts>();
         var calendars = app.Services.GetRequiredService<PrivateCalendars>();
         var options = app.Services.GetRequiredService<PrivateOptions>();
+        var content = app.Services.GetRequiredService<PrivateContent>();
+        var media = app.Services.GetRequiredService<PrivateMedia>();
 
         app.MapPost("/api/auth/request-link", async (LinkRequest request, HttpContext context) =>
         {
@@ -66,6 +68,8 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/emails/{id}/send", (int year, int day, string id, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.SendEmail(d, id, c.RequestAborted))));
+        recipient.MapGet("/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext c) =>
+            WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
 
         var admin = Authorized("/api/admin", PrivateAccounts.Admin);
         admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin" }));
@@ -81,6 +85,19 @@ public static class PrivateEndpoints
             await Change(() => accounts.ResetTest(id, c.RequestAborted)));
         admin.MapPost("/recipients/{id}/revoke", async (string id, HttpContext c) =>
             await Change(() => accounts.Revoke(id, c.RequestAborted)));
+        admin.MapGet("/recipients/{id}/progress", async (string id, HttpContext c) =>
+            await accounts.FindRecipient(id, c.RequestAborted) is { } account
+                ? Results.Ok(await calendars.AdminProgress(account, c.RequestAborted)) : Results.NotFound());
+        admin.MapGet("/season/draft", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Draft(c.RequestAborted))));
+        admin.MapPut("/season/draft", async (SaveDraftRequest input, HttpContext c) =>
+            await Author(async () => Results.Ok(await content.Save(input, c.RequestAborted))));
+        admin.MapPost("/season/publish", async (PublishDraftRequest input, HttpContext c) =>
+            await Author(async () => Results.Ok(await content.Publish(input, c.RequestAborted))));
+        admin.MapPost("/season/preview", async (PreviewRequest input, HttpContext c) =>
+            await Author(async () => await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound()));
+        admin.MapPost("/media", (Func<HttpContext, Task<IResult>>)(async c =>
+            await Author(async () => Results.Ok(new { mediaId = await media.Upload(c.Request, c.RequestAborted) }))));
+        admin.MapGet("/media/{id}", async (string id, HttpContext c) => PhotoResult(await media.Read(id, c.RequestAborted)));
 
         async Task<IResult> WithDay(int year, int day, HttpContext context, Func<PrivateDayContext, Task<IResult>> action)
         {
@@ -96,6 +113,13 @@ public static class PrivateEndpoints
         }
 
         static object AdminProfile(Account a) => new { a.Id, a.Email, a.DisplayName, a.TimeZone, a.Active, a.IsTest, a.TestNow, a.AutomaticEmail, a.ProgressVersion };
+        static IResult PhotoResult(StoredPhoto? photo) => photo is null ? Results.NotFound() : Results.File(photo.Bytes, photo.ContentType);
+        static async Task<IResult> Author(Func<Task<IResult>> action)
+        {
+            try { return await action(); }
+            catch (InvalidDataException ex) { return Results.Problem(ex.Message, statusCode: 400); }
+            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
+        }
         static async Task<IResult> Change(Func<Task<Account?>> action)
         {
             try

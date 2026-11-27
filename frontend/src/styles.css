@@ -579,3 +579,45 @@ footer span {
 .admin-check input { width: 20px; height: 20px; accent-color: var(--pine); }
 .secondary { min-height: 44px; padding: 9px 14px; border: 1px solid var(--muted); border-radius: 8px; background: transparent; color: var(--pine); font-weight: 600; }
 .account-id { overflow-wrap: anywhere; }
+
+/* Admin studio is lazy-loaded; recipients retain the lightweight calendar UI. */
+.editor-panel { display: grid; gap: 14px; }
+.editor-tabs, .editor-toolbar { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.editor-tabs button[aria-pressed="false"] { background: #f7efdd; color: var(--pine); }
+.editor-tabs button { flex: 1 1 160px; }
+.editor-top { display: grid; gap: 8px; }
+.editor-toolbar .primary, .editor-toolbar .secondary { margin: 3px 0; }
+.editor-toolbar .input-label { flex: 1 1 160px; }
+.input-label textarea, .input-label select, .input-label input[type="file"] {
+  width: 100%; border: 1px solid #7c8c7f; padding: 10px; border-radius: 8px; color: var(--pine); background: #fffaf0; font: inherit; min-height: 44px;
+}
+.input-label textarea { resize: vertical; }
+.editor-days { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; margin: 18px 0; }
+.editor-days button { min-height: 54px; display: grid; place-content: center; border: 1px solid #b8c5af; border-radius: 8px; background: #fff9e9; color: var(--pine); font-weight: 700; }
+.editor-days button.selected { background: #22604e; color: #fff; border-color: #22604e; }
+.editor-days small { font-size: .59rem; font-weight: 400; line-height: 1.1; }
+.editor-fieldset { padding: 0; border: none; margin: 12px 0; min-width: 0; }
+.editor-card { border: 1px solid #b8c5af; background: #fff9e9; border-radius: 12px; padding: 14px; margin: 12px 0; display: grid; gap: 10px; }
+.editor-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.editor-card-head .secondary { padding: 6px 10px; }
+.clone-tools { display: grid; gap: 8px; border: 1px solid #b8c5af; border-radius: 8px; padding: 10px; margin: 10px 0; }
+.clone-tools[open] > * { margin-bottom: 8px; }
+.clone-tools summary { cursor: pointer; font-weight: 600; }
+.choice-editor, .hint-editor { display: flex; flex-wrap:wrap; gap: 7px; align-items: end; }
+.choice-editor .input-label, .hint-editor .input-label { flex: 1 1 130px; }
+.rich-editor, .photo-editor { display: grid; gap: 9px; }
+.admin-photo, .recipient-photo { width: 100%; height: auto; max-height: 550px; object-fit: contain; border-radius: 10px; }
+.admin-photo { max-height: 170px; background: #eee3ce; }
+.photo-figure, .preview-block figure { margin: 0 0 12px; }
+.photo-figure figcaption, .preview-block figcaption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.rich-content { overflow-wrap: anywhere; }
+.rich-content p { margin: 0 0 10px; }
+.rich-content h1,.rich-content h2,.rich-content h3 { font-size: 1.5rem; margin: 10px 0; }
+.rich-content blockquote { border-left: 4px solid var(--gold); padding-left: 12px; margin-left: 0; }
+.preview-tools { border-top: 1px solid #b8c5af; padding-top: 14px; }
+.preview-paper { background: #e6e8dc; padding: 12px; border-radius: 12px; }
+.preview-block { padding: 12px; background: #fff9e9; border-radius: 10px; margin: 8px 0; }
+.editor-error { color: #8a2438; font-weight: 600; }
+.drag-handle { cursor: grab; font-size: 1.35rem; touch-action: none; color: var(--muted); }
+.editor-progress { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+@media(max-width:390px){ .editor-days { grid-template-columns:repeat(4,minmax(0,1fr)); } .editor-card { padding:9px; } }

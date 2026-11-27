@@ -86,6 +86,12 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         var docs = await Task.WhenAll(keys.Select(key => blobs.Read<Account>("state", key, ct)));
         return docs.Where(d => d is not null).Select(d => d!.Value).ToArray();
     }
+    public async Task<Account?> FindRecipient(string id, CancellationToken ct)
+    {
+        if (!ValidId(id)) return null;
+        var account = (await blobs.Read<Account>("state", Key(id), ct))?.Value;
+        return account?.Role == Recipient ? account : null;
+    }
 
     public async Task RequestLink(LinkRequest request, CancellationToken ct)
     {

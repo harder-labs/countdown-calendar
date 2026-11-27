@@ -146,4 +146,16 @@ public sealed class CalendarTests
         Assert.Throws<InvalidDataException>(() => SeasonValidator.Validate(season with { Calendars = [calendar with { Days = days }] }));
         Assert.Throws<JsonException>(() => SeasonLoader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo-season.json")).Replace("\"schemaVersion\": 1", "\"schemaVersion\": 1, \"unknown\": true")));
     }
+
+    [Fact]
+    public void RichTextRendersOnlyAllowlistedFormatting()
+    {
+        var html = RichText.Render("**A surprise**\n\n- One\n- Two\n\n![photo](https://example.test/image.png)\n\n<html><b>Raw HTML</b></html>", "markdown")!;
+        Assert.Contains("<strong>A surprise</strong>", html);
+        Assert.Contains("<li>One</li>", html);
+        Assert.DoesNotContain("<img", html);
+        Assert.DoesNotContain("<html>", html);
+        Assert.DoesNotContain("src=", html);
+        Assert.Null(RichText.Render("Plain text", null));
+    }
 }

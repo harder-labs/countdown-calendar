@@ -71,7 +71,15 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(2, (await Json(await admin.GetAsync("/api/admin/recipients", ct))).GetArrayLength());
             Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/recipients", new { email = "alice@example.test", displayName = "Duplicate", timeZone = "UTC" })).StatusCode);
             var blobs = factory.Services.GetRequiredService<BlobDocuments>();
-            var season = new Season(1, 2026, [MakeCalendar(aId, "Alice"), MakeCalendar(bId, "Bob")]);
+            var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC8sAAAAASUVORK5CYII=");
+            var uploaded = await Json(await Upload(admin, png));
+            var mediaId = uploaded.GetProperty("mediaId").GetString()!;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Upload(anon, png)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Upload(admin, [1, 2, 3])).StatusCode);
+            var adminPhoto = await admin.GetAsync("/api/admin/media/" + mediaId, ct);
+            Assert.Equal("image/png", adminPhoto.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(png, await adminPhoto.Content.ReadAsByteArrayAsync(ct));
+            var season = new Season(1, 2026, [MakeCalendar(aId, "Alice", mediaId), MakeCalendar(bId, "Bob")]);
             SeasonValidator.Validate(season);
             Assert.True(await blobs.Write("content", "2026/published.json", season, ct: ct));
             Assert.False(await blobs.Write("content", "2026/published.json", season, ct: ct));
@@ -100,16 +108,60 @@ public sealed class PrivateIntegrationTests
             var ownB = await (await bob.GetAsync("/api/years/2026/days/1", ct)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("Alice-only", ownA); Assert.DoesNotContain("Bob-only", ownA);
             Assert.Contains("Bob-only", ownB); Assert.DoesNotContain("Alice-only", ownB);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/media/" + mediaId, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/season/draft", ct)).StatusCode);
+
+            // Draft updates are isolated from recipients and require a current ETag.
+            var draft = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var publishedRevision = draft.GetProperty("publishedRevision").GetString();
+            var copyDays = season.Calendars[1].Days.ToDictionary();
+            copyDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "**Bob draft**", "markdown")]);
+            var edited = season with { Calendars = [season.Calendars[0], season.Calendars[1] with { Days = copyDays }] };
+            var saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
+            var revision = saved.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null })).StatusCode);
+            Assert.Contains("Bob-only", await bob.GetStringAsync("/api/years/2026/days/1", ct));
+            var preview = await (await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, completed = new[] { "puzzle" }, sentEmails = new[] { "mail" } })).Content.ReadAsStringAsync(ct);
+            Assert.Contains("Alice-after-email", preview);
+            Assert.Contains("/api/admin/media/", preview);
+            Assert.DoesNotContain("ALICE-FICTIONAL", preview);
+            Assert.Empty(Directory.GetFiles(mailbox, "content-*.json"));
+            Assert.Null(await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct));
+            var frozenDays = season.Calendars[0].Days.ToDictionary();
+            frozenDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "Do not overwrite")]);
+            var frozenEdit = edited with { Calendars = [edited.Calendars[0] with { Days = frozenDays }, edited.Calendars[1]] };
+            var invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(frozenEdit, gifts), revision }));
+            var invalidRevision = invalid.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
+            var changedGifts = new Dictionary<string, GiftAssignment>(gifts) { ["gift-" + aId] = gifts["gift-" + aId] with { Code = "CHANGED-FICTIONAL" } };
+            invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, changedGifts), revision = invalidRevision }));
+            invalidRevision = invalid.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = invalidRevision }));
+            revision = saved.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
+            Assert.NotNull(await blobs.Read<SeasonPublication>("content", "2026/publication.json", ct));
+            var newBob = await Json(await bob.GetAsync("/api/years/2026/days/1", ct));
+            Assert.Contains("<strong>Bob draft</strong>", newBob.GetProperty("blocks")[0].GetProperty("html").GetString());
 
             const string day = "/api/years/2026/days/3";
             var opened = await (await Post(alice, day + "/open", new { })).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.DoesNotContain("ALICE-FICTIONAL", opened);
             Assert.DoesNotContain("acceptedAnswers", opened);
+            Assert.Equal(HttpStatusCode.NotFound, (await alice.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Locked, (await alice.GetAsync("/api/years/2026/days/6/blocks/photo/media/0", ct)).StatusCode);
             var attempt = new { requestId = Guid.NewGuid(), textAnswer = "snowflkae!" };
             var concurrent = await Task.WhenAll(Post(alice, day + "/challenges/puzzle/attempts", attempt), Post(alice, day + "/challenges/puzzle/attempts", attempt));
             Assert.All(concurrent, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             var reveal = await alice.GetStringAsync(day, ct);
             Assert.Contains("ALICE-FICTIONAL", reveal); Assert.DoesNotContain("BOB-FICTIONAL", reveal); Assert.Contains("Alice-after-email", reveal);
+            Assert.DoesNotContain(mediaId, reveal);
+            var unlockedPhoto = await alice.GetAsync(day + "/blocks/photo/media/0", ct);
+            Assert.Equal(HttpStatusCode.OK, unlockedPhoto.StatusCode);
+            Assert.Equal(png, await unlockedPhoto.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal("no-store", unlockedPhoto.Headers.CacheControl?.ToString());
+            Assert.Equal(HttpStatusCode.OK, (await alice.GetAsync(day + "/blocks/gallery/media/1", ct)).StatusCode);
             Assert.Single(Directory.GetFiles(mailbox, "content-*.json"));
             var progress = (await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct))!.Value;
             Assert.Single(progress.Challenges["puzzle"].Outcomes);
@@ -118,10 +170,14 @@ public sealed class PrivateIntegrationTests
             var delivery = (await blobs.Read<EmailDelivery>("state", deliveryKey, ct))!.Value;
             Assert.Equal(1, delivery.Attempts);
             Assert.Equal("sent", delivery.State);
+            var adminProgress = await Json(await admin.GetAsync($"/api/admin/recipients/{aId}/progress", ct));
+            Assert.True(adminProgress.GetProperty("days")[2].GetProperty("opened").GetBoolean());
+            Assert.Equal(1, adminProgress.GetProperty("days")[2].GetProperty("completedChallenges").GetInt32());
 
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-03T00:00:00Z" })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(bob, "/api/preferences/email", new { automaticEmail = false })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(bob, day + "/open", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
             var bobAttempt = await (await Post(bob, day + "/challenges/puzzle/attempts", new { requestId = Guid.NewGuid(), textAnswer = "snowflake" })).Content.ReadAsStringAsync(ct);
             Assert.DoesNotContain("Bob-after-email", bobAttempt);
             var manualEmail = await (await Post(bob, day + "/emails/mail/send", new { })).Content.ReadAsStringAsync(ct);
@@ -152,7 +208,7 @@ public sealed class PrivateIntegrationTests
         finally { Directory.Delete(mailbox, true); }
     }
 
-    private static CalendarDefinition MakeCalendar(string id, string name)
+    private static CalendarDefinition MakeCalendar(string id, string name, string? mediaId = null)
     {
         var days = Enumerable.Range(1, 24).ToDictionary(n => new DateOnly(2026, 12, n), n =>
             new DayDefinition([new MessageDefinition("note", null, name + "-only")]));
@@ -161,6 +217,13 @@ public sealed class PrivateIntegrationTests
             new GiftDefinition("gift", "puzzle", "Fictional shop", "A test", "Sample", "gift-" + id),
             new EmailDefinition("mail", "puzzle", "Fictional message", "Only test mail"),
             new MessageDefinition("after", "mail", name + "-after-email")]);
+        if (mediaId is not null)
+        {
+            var day = days[new DateOnly(2026, 12, 3)];
+            days[new DateOnly(2026, 12, 3)] = new([..day.Blocks,
+                new ImageDefinition("photo", "puzzle", new(mediaId, "A fictional photo")),
+                new GalleryDefinition("gallery", "puzzle", [new(mediaId, "First"), new(mediaId, "Second")])]);
+        }
         return new(id, days);
     }
 
@@ -178,6 +241,21 @@ public sealed class PrivateIntegrationTests
     private static Task<HttpResponseMessage> Post(HttpClient client, string path, object body)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Countdown-Request", "1");
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+    private static Task<HttpResponseMessage> Put(HttpClient client, string path, object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Countdown-Request", "1");
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+    private static Task<HttpResponseMessage> Upload(HttpClient client, byte[] bytes)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/media") { Content = new ByteArrayContent(bytes) };
+        request.Content.Headers.ContentType = new("image/png");
         request.Headers.Add("Origin", "http://localhost");
         request.Headers.Add("X-Countdown-Request", "1");
         return client.SendAsync(request, TestContext.Current.CancellationToken);

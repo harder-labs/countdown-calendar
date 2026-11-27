@@ -5,10 +5,10 @@ using Countdown.Core;
 namespace Countdown.Api.Private;
 
 public sealed record PrivateCalendarDay(int Year, int Day, string State, IReadOnlyList<VisibleBlock> Blocks, string Mode = "private");
-public sealed record PrivateDayContext(Account Account, int Year, int Day, DayDefinition Definition, string ProgressKey);
+public sealed record PrivateDayContext(Account Account, int Year, int Day, DayDefinition Definition, string ProgressKey, Dictionary<string, GiftAssignment> Gifts);
 public sealed record EmailDelivery(string State, string Claim, DateTimeOffset LeaseUntil, int Attempts);
 
-public sealed class PrivateCalendars(BlobDocuments blobs, PrivateOptions options, TimeProvider time, IEmailSender sender, ILogger<PrivateCalendars> logger)
+public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content, PrivateMedia media, PrivateOptions options, TimeProvider time, IEmailSender sender, ILogger<PrivateCalendars> logger)
 {
     public DateOnly LocalDate(Account account) => Availability.LocalDate(
         account.IsTest && account.TestNow is { } simulated ? simulated : time.GetUtcNow(),
@@ -17,19 +17,15 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateOptions options
     private static string Prefix(Account account, int year) => $"progress/{account.Id}/{year}/{account.ProgressVersion}/";
     private static string ProgressKey(Account account, int year, int day) => Prefix(account, year) + $"{day:D2}.json";
 
-    private async Task<CalendarDefinition?> Definition(Account account, int year, CancellationToken ct)
+    private async Task<SeasonPublication?> Publication(int year, CancellationToken ct)
     {
         if (year != options.Year) return null;
-        var season = (await blobs.Read<Season>("content", $"{year}/published.json", ct))?.Value;
-        if (season is null) return null;
-        SeasonValidator.Validate(season);
-        if (season.Year != year) throw new InvalidDataException("Published season year does not match.");
-        return season.Calendars.SingleOrDefault(c => c.RecipientId == account.Id);
+        return (await content.Published(ct))?.Content;
     }
 
     public async Task<object?> Calendar(Account account, int year, CancellationToken ct)
     {
-        if (await Definition(account, year, ct) is null) return null;
+        if ((await Publication(year, ct))?.Season.Calendars.Any(c => c.RecipientId == account.Id) != true) return null;
         var localDate = LocalDate(account);
         var keys = (await blobs.Keys("state", Prefix(account, year), ct)).ToHashSet();
         return new { year, localDate, items = Enumerable.Range(1, 24).Select(day => new
@@ -39,11 +35,25 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateOptions options
         }).ToArray() };
     }
 
+    public async Task<object> AdminProgress(Account account, CancellationToken ct)
+    {
+        var prefix = Prefix(account, options.Year);
+        var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
+        var days = await Task.WhenAll(Enumerable.Range(1, 24).Select(async day =>
+        {
+            var key = ProgressKey(account, options.Year, day);
+            var progress = keys.Contains(key) ? (await blobs.Read<DayProgress>("state", key, ct))?.Value : null;
+            return new { day, opened = progress?.FirstOpenedAt is not null, completedChallenges = progress?.Challenges.Values.Count(c => c.Completed) ?? 0, sentEmails = progress?.SentEmailBlocks.Count ?? 0 };
+        }));
+        return new { account.Id, year = options.Year, days };
+    }
+
     public async Task<PrivateDayContext?> Day(Account account, int year, int day, CancellationToken ct)
     {
         if (day is < 1 or > 24) return null;
-        var calendar = await Definition(account, year, ct);
-        return calendar is null ? null : new(account, year, day, calendar.Days[new DateOnly(year, 12, day)], ProgressKey(account, year, day));
+        var publication = await Publication(year, ct);
+        var calendar = publication?.Season.Calendars.SingleOrDefault(c => c.RecipientId == account.Id);
+        return calendar is null ? null : new(account, year, day, calendar.Days[new DateOnly(year, 12, day)], ProgressKey(account, year, day), publication!.Gifts);
     }
 
     public async Task<PrivateCalendarDay> ReadDay(PrivateDayContext day, CancellationToken ct)
@@ -86,13 +96,20 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateOptions options
         return await ReadDay(day, ct);
     }
 
-    private async Task<PrivateCalendarDay> Project(PrivateDayContext day, DayProgress progress, CancellationToken ct)
+    private Task<PrivateCalendarDay> Project(PrivateDayContext day, DayProgress progress, CancellationToken ct)
     {
-        var gifts = (await blobs.Read<Dictionary<string, GiftAssignment>>("content", $"{day.Year}/gifts.json", ct))?.Value;
-        return new(day.Year, day.Day, progress.FirstOpenedAt is null ? "available" : "opened",
-            DayRules.Project(day.Definition, progress, gift => gifts is not null && gifts.TryGetValue(gift.GiftRef, out var assigned)
-                && assigned.RecipientId == day.Account.Id && assigned.Date == new DateOnly(day.Year, 12, day.Day) && assigned.BlockId == gift.Id
-                ? assigned.Code : null));
+        return Task.FromResult(new PrivateCalendarDay(day.Year, day.Day, progress.FirstOpenedAt is null ? "available" : "opened",
+            DayRules.Project(day.Definition, progress, gift => PrivateContent.BoundGift(day.Gifts, day.Account.Id, day.Year, day.Day, gift),
+                (block, index, _) => $"/api/years/{day.Year}/days/{day.Day}/blocks/{block}/media/{index}")));
+    }
+
+    public async Task<StoredPhoto?> Photo(PrivateDayContext day, string blockId, int index, CancellationToken ct)
+    {
+        var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value ?? new();
+        var block = day.Definition.Blocks.SingleOrDefault(b => b.Id == blockId && DayRules.IsVisible(b, progress));
+        if (block is null || index < 0) return null;
+        var photos = DayRules.GetPhotos(block);
+        return index >= photos.Count ? null : await media.Read(photos[index].MediaId, ct);
     }
 
     private async Task DispatchEligible(PrivateDayContext day, string? explicitId, CancellationToken ct)
@@ -117,7 +134,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateOptions options
             {
                 try
                 {
-                    await sender.Send(day.Account.Email, block.Subject, block.Text, "content-" + keyHash, ct);
+                    await sender.Send(day.Account.Email, block.Subject, block.Text, "content-" + keyHash, ct, RichText.Render(block.Text, block.Format));
                     state = await blobs.Change<EmailDelivery, string>("state", key, current =>
                         current?.Claim == claim ? (current with { State = "sent" }, "sent") : (null, current?.State ?? "pending"), ct);
                 }

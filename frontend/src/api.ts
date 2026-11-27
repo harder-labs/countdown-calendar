@@ -2,8 +2,12 @@ export type DoorState = 'locked' | 'available' | 'opened'
 export interface Calendar { year: number; localDate: string; items: { day: number; state: DoorState }[] }
 export interface Profile { displayName: string; year: number; mode: 'demo' | 'private'; localDate: string; isTest?: boolean; timeZone?: string; automaticEmail?: boolean }
 export interface Choice { id: string; label: string }
+export interface VisiblePhoto { url: string; alt: string; caption?: string }
 export type Block = { id: string } & (
-  | { type: 'message'; text: string }
+  | { type: 'message'; text?: string; html?: string }
+  | { type: 'reveal'; text: string }
+  | { type: 'image'; photos: VisiblePhoto[] }
+  | { type: 'gallery'; photos: VisiblePhoto[] }
   | { type: 'link'; label: string; url: string }
   | { type: 'gift'; text: string; brand: string; amount: string; code?: string }
   | { type: 'email'; emailSent: boolean; hasReward?: boolean }

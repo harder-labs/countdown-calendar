@@ -6,16 +6,17 @@ namespace Countdown.Api.Private;
 
 public interface IEmailSender
 {
-    Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct);
+    Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct, string? html = null);
 }
 
 public sealed class ResendEmailSender(HttpClient client, PrivateOptions options) : IEmailSender
 {
-    public async Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct)
+    public async Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct, string? html = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "emails")
         {
-            Content = JsonContent.Create(new { from = options.EmailFrom, to = new[] { email }, subject, text })
+            Content = html is null ? JsonContent.Create(new { from = options.EmailFrom, to = new[] { email }, subject, text })
+                : JsonContent.Create(new { from = options.EmailFrom, to = new[] { email }, subject, text, html })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.EmailApiKey);
         request.Headers.Add("Idempotency-Key", idempotencyKey);
@@ -27,10 +28,10 @@ public sealed class ResendEmailSender(HttpClient client, PrivateOptions options)
 // Explicit loopback Development mode only. Never expose the mailbox via HTTP or use it in production.
 public sealed class TestMailboxSender(PrivateOptions options) : IEmailSender
 {
-    public async Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct)
+    public async Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct, string? html = null)
     {
         Directory.CreateDirectory(options.TestMailbox!);
         var filename = Path.Combine(options.TestMailbox!, idempotencyKey + ".json");
-        await File.WriteAllTextAsync(filename, JsonSerializer.Serialize(new { email, subject, text }), ct);
+        await File.WriteAllTextAsync(filename, JsonSerializer.Serialize(new { email, subject, text, html }), ct);
     }
 }

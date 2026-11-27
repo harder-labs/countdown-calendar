@@ -1,0 +1,207 @@
+using System.Text.Json;
+using Azure;
+using Countdown.Core;
+
+namespace Countdown.Api.Private;
+
+public sealed record PublishedSnapshot(SeasonPublication Content, string Revision, ETag? ETag);
+public sealed record DraftSnapshot(SeasonPublication Content, string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
+public sealed record SaveDraftRequest(SeasonPublication Content, string? Revision);
+public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
+public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails);
+
+public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time)
+{
+    private readonly string publicationKey = $"{options.Year}/publication.json";
+    private readonly string draftKey = $"{options.Year}/draft.json";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    // The old operator-uploaded format remains readable. New publications atomically include gifts and definitions.
+    public async Task<PublishedSnapshot?> Published(CancellationToken ct)
+    {
+        var current = await blobs.Read<SeasonPublication>("content", publicationKey, ct);
+        if (current is not null)
+        {
+            SeasonValidator.Validate(current.Value.Season);
+            if (current.Value.Season.Year != options.Year || current.Value.Gifts is null) throw new InvalidDataException("Invalid published season.");
+            return new(current.Value, current.ETag.ToString(), current.ETag);
+        }
+        var legacy = await blobs.Read<Season>("content", $"{options.Year}/published.json", ct);
+        if (legacy is null) return null;
+        SeasonValidator.Validate(legacy.Value);
+        if (legacy.Value.Year != options.Year) throw new InvalidDataException("Invalid published season year.");
+        var gifts = await blobs.Read<Dictionary<string, GiftAssignment>>("content", $"{options.Year}/gifts.json", ct);
+        return new(new(legacy.Value, gifts?.Value ?? new()), "legacy:" + legacy.ETag + ":" + gifts?.ETag, null);
+    }
+
+    public async Task<DraftSnapshot> Draft(CancellationToken ct)
+    {
+        var published = await Published(ct);
+        var draft = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+        var content = draft?.Value ?? published?.Content ?? new(new Season(1, options.Year, []), new());
+        return new(content, draft?.ETag.ToString(), published?.Revision, await FrozenDays(published, ct));
+    }
+
+    public async Task<DraftSnapshot> Save(SaveDraftRequest request, CancellationToken ct)
+    {
+        await ValidateDraft(request.Content, ct);
+        var existing = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+        if (existing?.ETag.ToString() != request.Revision) throw new StorageConflictException();
+        if (!await blobs.Write("content", draftKey, request.Content, existing?.ETag, ct)) throw new StorageConflictException();
+        return await Draft(ct);
+    }
+
+    public async Task<DraftSnapshot> Publish(PublishDraftRequest request, CancellationToken ct)
+    {
+        var draft = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+        if (draft is null || draft.ETag.ToString() != request.Revision) throw new StorageConflictException();
+        var previous = await Published(ct);
+        if (previous?.Revision != request.PublishedRevision) throw new StorageConflictException();
+        await ValidatePublication(draft.Value, ct);
+        var frozen = await FrozenDays(previous, ct);
+        if (previous is not null) EnforceFrozen(previous.Content, draft.Value, frozen);
+        // A newer draft save may occur while validating; don't publish an older saved revision.
+        var latest = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+        if (latest?.ETag != draft.ETag) throw new StorageConflictException();
+        if (!await blobs.Write("content", publicationKey, draft.Value, previous?.ETag, ct)) throw new StorageConflictException();
+        return await Draft(ct);
+    }
+
+    public async Task<PrivateCalendarDay?> Preview(PreviewRequest input, CancellationToken ct)
+    {
+        var draft = await Draft(ct);
+        if (input.Day is < 1 or > 24) return null;
+        var calendar = draft.Content.Season.Calendars.SingleOrDefault(c => c.RecipientId == input.RecipientId);
+        if (calendar is null || !calendar.Days.TryGetValue(new DateOnly(options.Year, 12, input.Day), out var day)) return null;
+        SeasonValidator.ValidateDay(day);
+        var progress = new DayProgress { FirstOpenedAt = time.GetUtcNow() };
+        foreach (var block in day.Blocks)
+        {
+            if (!DayRules.IsVisible(block, progress)) continue;
+            if ((input.Completed ?? []).Contains(block.Id) && block is ChallengeDefinition or PollDefinition)
+                progress.Challenges[block.Id] = new() { Completed = true };
+            if ((input.SentEmails ?? []).Contains(block.Id) && block is EmailDefinition)
+                DayRules.MarkEmailSent(day, progress, block.Id);
+        }
+        return new(options.Year, input.Day, "opened", DayRules.Project(day, progress,
+            _ => null,
+            (_, _, photo) => "/api/admin/media/" + photo.MediaId));
+    }
+
+    public static string? BoundGift(Dictionary<string, GiftAssignment> gifts, string recipient, int year, int day, GiftDefinition definition) =>
+        gifts.TryGetValue(definition.GiftRef, out var gift) && gift is not null && gift.RecipientId == recipient
+        && gift.Date == new DateOnly(year, 12, day) && gift.BlockId == definition.Id ? gift.Code : null;
+
+    private async Task ValidateDraft(SeasonPublication content, CancellationToken ct)
+    {
+        if (content is null || content.Season is null || content.Gifts is null || content.Season.Year != options.Year
+            || content.Season.SchemaVersion != 1 || content.Season.Calendars is null || content.Season.Calendars.Count > 100
+            || content.Gifts.Count > 10000) throw new InvalidDataException("Invalid draft season.");
+        var known = (await accounts.List(ct)).Where(a => a.Role == PrivateAccounts.Recipient).Select(a => a.Id).ToHashSet();
+        var seen = new HashSet<string>();
+        foreach (var calendar in content.Season.Calendars)
+        {
+            if (calendar is null || !known.Contains(calendar.RecipientId) || !seen.Add(calendar.RecipientId) || calendar.Days is null || calendar.Days.Count != 24)
+                throw new InvalidDataException("Draft calendars must belong to distinct known recipients and contain 24 days.");
+            for (var day = 1; day <= 24; day++)
+            {
+                if (!calendar.Days.TryGetValue(new DateOnly(options.Year, 12, day), out var definition)
+                    || definition?.Blocks is null || definition.Blocks.Count > 40 || definition.Blocks.Any(b => b is null))
+                    throw new InvalidDataException("Invalid draft day or block count.");
+                var ids = new HashSet<string>();
+                foreach (var block in definition.Blocks)
+                {
+                    if (string.IsNullOrWhiteSpace(block.Id) || block.Id.Length > 64 || !block.Id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') || !ids.Add(block.Id))
+                        throw new InvalidDataException("Each draft block needs a unique valid ID.");
+                    var fieldsPresent = block switch
+                    {
+                        MessageDefinition m => m.Text is not null,
+                        RevealDefinition r => r.Text is not null,
+                        LinkDefinition l => l.Label is not null && l.Url is not null,
+                        EmailDefinition e => e.Subject is not null && e.Text is not null,
+                        GiftDefinition g => g.Brand is not null && g.Message is not null && g.Amount is not null && g.GiftRef is not null,
+                        TriviaDefinition t => t.Prompt is not null && t.CorrectChoiceId is not null && ValidDraftChoices(t.Choices) && ValidDraftHints(t.Hints),
+                        PollDefinition p => p.Prompt is not null && ValidDraftChoices(p.Choices),
+                        RiddleDefinition r => r.Prompt is not null && r.AcceptedAnswers is not null && r.AcceptedAnswers.Count <= 20 && r.AcceptedAnswers.All(a => a is not null) && ValidDraftHints(r.Hints),
+                        ImageDefinition i => ValidDraftPhoto(i.Photo),
+                        GalleryDefinition g => g.Photos is not null && g.Photos.Count <= 10 && g.Photos.All(ValidDraftPhoto),
+                        _ => false
+                    };
+                    if (!fieldsPresent) throw new InvalidDataException("A draft block is missing editable fields.");
+                }
+            }
+        }
+    }
+
+    private static bool ValidDraftPhoto(Photo? photo) => photo is not null && photo.MediaId is not null && photo.Alt is not null;
+    private static bool ValidDraftChoices(IReadOnlyList<Choice>? choices) => choices is not null && choices.Count <= 10 && choices.All(c => c is not null && c.Id is not null && c.Label is not null);
+    private static bool ValidDraftHints(IReadOnlyList<Hint>? hints) => hints is null || hints.Count <= 20 && hints.All(h => h is not null && h.Text is not null);
+
+    private async Task ValidatePublication(SeasonPublication content, CancellationToken ct)
+    {
+        await ValidateDraft(content, ct);
+        SeasonValidator.Validate(content.Season);
+        var assigned = new HashSet<string>();
+        var photos = new HashSet<string>();
+        foreach (var calendar in content.Season.Calendars)
+        foreach (var (date, day) in calendar.Days)
+        foreach (var block in day.Blocks)
+        {
+            if (block is GiftDefinition gift)
+            {
+                var code = BoundGift(content.Gifts, calendar.RecipientId, options.Year, date.Day, gift);
+                if (string.IsNullOrWhiteSpace(code) || code.Length > 1000)
+                    throw new InvalidDataException($"A gift on December {date.Day} requires a matching private code.");
+                assigned.Add(gift.GiftRef);
+            }
+            foreach (var photo in DayRules.GetPhotos(block)) photos.Add(photo.MediaId);
+        }
+        if (content.Gifts.Keys.Any(key => !assigned.Contains(key))) throw new InvalidDataException("Remove orphaned gift assignments before publishing.");
+        foreach (var id in photos)
+            if (!await media.Exists(id, ct)) throw new InvalidDataException("A referenced photo has not been uploaded.");
+    }
+
+    private async Task<Dictionary<string, int[]>> FrozenDays(PublishedSnapshot? previous, CancellationToken ct)
+    {
+        var result = new Dictionary<string, int[]>();
+        if (previous is null) return result;
+        var recipients = (await accounts.List(ct)).ToDictionary(a => a.Id);
+        foreach (var calendar in previous.Content.Season.Calendars)
+        {
+            if (!recipients.TryGetValue(calendar.RecipientId, out var account))
+            {
+                result[calendar.RecipientId] = Enumerable.Range(1, 24).ToArray();
+                continue;
+            }
+            if (account.IsTest)
+            {
+                var prefix = $"progress/{account.Id}/{options.Year}/{account.ProgressVersion}/";
+                var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
+                result[account.Id] = Enumerable.Range(1, 24).Where(day => keys.Contains(prefix + $"{day:D2}.json")).ToArray();
+            }
+            else
+            {
+                // Freeze a live door just before midnight as well, avoiding publish/open races.
+                var date = Availability.LocalDate(time.GetUtcNow().AddMinutes(2), TimeZoneInfo.FindSystemTimeZoneById(account.TimeZone));
+                result[account.Id] = Enumerable.Range(1, 24).Where(day => new DateOnly(options.Year, 12, day) <= date).ToArray();
+            }
+        }
+        return result;
+    }
+
+    private void EnforceFrozen(SeasonPublication previous, SeasonPublication next, IReadOnlyDictionary<string, int[]> frozen)
+    {
+        foreach (var oldCalendar in previous.Season.Calendars)
+        foreach (var day in frozen.GetValueOrDefault(oldCalendar.RecipientId) ?? [])
+        {
+            var date = new DateOnly(options.Year, 12, day);
+            var before = oldCalendar.Days[date];
+            var after = next.Season.Calendars.SingleOrDefault(c => c.RecipientId == oldCalendar.RecipientId)?.Days.GetValueOrDefault(date);
+            if (after is null || JsonSerializer.Serialize(before, Json) != JsonSerializer.Serialize(after, Json))
+                throw new InvalidDataException($"December {day} is frozen because it is available or has progress.");
+            foreach (var gift in before.Blocks.OfType<GiftDefinition>())
+                if (previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(gift.GiftRef))
+                    throw new InvalidDataException($"A frozen gift on December {day} cannot be changed.");
+        }
+    }
+}

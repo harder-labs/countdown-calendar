@@ -54,7 +54,9 @@ onUnmounted(() => document.removeEventListener('visibilitychange', resume))
   <div v-if="error" class="notice" role="alert">{{ error }} <button v-if="!day" @click="load" class="primary">Try again</button></div>
   <section v-if="day" class="story" aria-label="Daily surprises">
     <article v-for="block in day.blocks" :key="block.id" :id="`block-${block.id}`" tabindex="-1" class="block" :class="block.type">
-      <p v-if="block.type === 'message'" class="message-text">{{ block.text }}</p>
+      <template v-if="block.type === 'message'"><div v-if="block.html" class="rich-content" v-html="block.html"/><p v-else class="message-text">{{ block.text }}</p></template>
+      <h2 v-else-if="block.type === 'reveal'">{{block.text}}</h2>
+      <template v-else-if="block.type === 'image' || block.type === 'gallery'"><figure v-for="photo in block.photos" :key="photo.url" class="photo-figure"><img :src="photo.url" :alt="photo.alt" class="recipient-photo" loading="lazy"/><figcaption v-if="photo.caption">{{photo.caption}}</figcaption></figure></template>
       <a v-else-if="block.type === 'link'" :href="block.url" target="_blank" rel="noopener noreferrer" class="link-button">{{ block.label }} ↗</a>
       <template v-else-if="block.type === 'gift'"><p class="eyebrow">✦ A special surprise</p><h2>{{ block.brand }}</h2><h3>{{ block.amount }}</h3><p>{{ block.text }}</p><code v-if="block.code">{{ block.code }}</code><button v-if="block.code" class="primary" @click="copy(block.code)">Copy code</button><p role="status">{{ copied }}</p></template>
       <template v-else-if="block.type === 'email'"><p class="eyebrow">A little email</p><h2>{{ block.emailSent ? (day.mode === 'demo' ? 'Demo email sent' : 'Email sent') : 'An email surprise' }}</h2><p v-if="day.mode === 'demo'">No real email is sent in this fictional calendar.</p><p v-else-if="block.emailSent">Check your inbox when you're ready.</p><button v-else class="primary" :disabled="busy" @click="sendEmail(block.id)">Send this email</button></template>

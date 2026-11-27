@@ -39,6 +39,8 @@ public static class PrivateConfiguration
         services.AddSingleton(storage);
         services.AddSingleton<BlobDocuments>();
         services.AddSingleton<PrivateAccounts>();
+        services.AddSingleton<PrivateMedia>();
+        services.AddSingleton<PrivateContent>();
         services.AddSingleton<PrivateCalendars>();
         if (test) services.AddSingleton<IEmailSender, TestMailboxSender>();
         else services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>

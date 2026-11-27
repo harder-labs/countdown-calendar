@@ -22,10 +22,11 @@ public sealed class ChallengeProgress
 
 public sealed record AttemptRequest(Guid RequestId, string? ChoiceId, string? TextAnswer);
 public sealed record AttemptResult(string Outcome, int AttemptsRemaining);
+public sealed record VisiblePhoto(string Url, string Alt, string? Caption);
 public sealed record VisibleBlock(string Id, string Type, string? Text = null, string? Label = null, string? Url = null,
     string? Prompt = null, IReadOnlyList<Choice>? Choices = null, bool? Completed = null, int? AttemptsRemaining = null,
     string? Hint = null, bool? HasReward = null, string? SelectedChoice = null,
-    string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null);
+    string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null, string? Html = null, IReadOnlyList<VisiblePhoto>? Photos = null);
 
 public static class DayRules
 {
@@ -44,7 +45,8 @@ public static class DayRules
         progress.SentEmailBlocks.Add(id);
     }
 
-    public static IReadOnlyList<VisibleBlock> Project(DayDefinition day, DayProgress progress, Func<GiftDefinition, string?> resolveGift)
+    public static IReadOnlyList<VisibleBlock> Project(DayDefinition day, DayProgress progress, Func<GiftDefinition, string?> resolveGift,
+        Func<string, int, Photo, string>? mediaUrl = null)
     {
         return day.Blocks.Where(b => IsVisible(b, progress)).Select(block =>
         {
@@ -54,17 +56,27 @@ public static class DayRules
             var reward = day.Blocks.Any(b => b.Requires == block.Id);
             return block switch
             {
-                MessageDefinition m => new VisibleBlock(m.Id, "message", Text: m.Text),
+                MessageDefinition m => new VisibleBlock(m.Id, "message", Text: m.Format == "markdown" ? null : m.Text, Html: RichText.Render(m.Text, m.Format)),
                 LinkDefinition l => new VisibleBlock(l.Id, "link", Label: l.Label, Url: l.Url),
                 TriviaDefinition t => new VisibleBlock(t.Id, "trivia", Prompt: t.Prompt, Choices: t.Choices, Completed: completed, AttemptsRemaining: t.MaxAttempts - attempts, Hint: GetHint(t, attempts, completed), HasReward: reward),
                 PollDefinition p => new VisibleBlock(p.Id, "poll", Prompt: p.Prompt, Choices: p.Choices, Completed: completed, SelectedChoice: state?.SelectedChoice, HasReward: reward),
                 RiddleDefinition r => new VisibleBlock(r.Id, "riddle", Prompt: r.Prompt, Completed: completed, AttemptsRemaining: r.MaxAttempts - attempts, Hint: GetHint(r, attempts, completed), HasReward: reward),
                 GiftDefinition g => new VisibleBlock(g.Id, "gift", Text: g.Message, Brand: g.Brand, Amount: g.Amount, Code: resolveGift(g)),
                 EmailDefinition e => new VisibleBlock(e.Id, "email", EmailSent: progress.SentEmailBlocks.Contains(e.Id), HasReward: reward),
+                ImageDefinition image => new VisibleBlock(image.Id, "image", Photos: Photos(image)),
+                GalleryDefinition gallery => new VisibleBlock(gallery.Id, "gallery", Photos: Photos(gallery)),
+                RevealDefinition reveal => new VisibleBlock(reveal.Id, "reveal", Text: reveal.Text),
                 _ => throw new InvalidDataException("Unknown block type.")
             };
         }).ToArray();
+        IReadOnlyList<VisiblePhoto> Photos(BlockDefinition block) => GetPhotos(block)
+            .Select((photo, index) => new VisiblePhoto(mediaUrl?.Invoke(block.Id, index, photo) ?? "", photo.Alt, photo.Caption)).ToArray();
     }
+
+    public static IReadOnlyList<Photo> GetPhotos(BlockDefinition block) => block switch
+    {
+        ImageDefinition image => [image.Photo], GalleryDefinition gallery => gallery.Photos, _ => []
+    };
 
     public static AttemptResult Attempt(DayDefinition day, DayProgress progress, string id, AttemptRequest request)
     {

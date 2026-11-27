@@ -21,10 +21,13 @@ public static partial class SeasonValidator
             for (var day = 1; day <= 24; day++)
             {
                 Require(calendar.Days.TryGetValue(new DateOnly(season.Year, 12, day), out var definition), $"Missing December {day}.");
-                ValidateDay(definition!, gifts);
+                try { ValidateDay(definition!, gifts); }
+                catch (InvalidDataException ex) { throw new InvalidDataException($"Calendar {calendar.RecipientId}, December {day}: {ex.Message}", ex); }
             }
         }
     }
+
+    public static void ValidateDay(DayDefinition day) => ValidateDay(day, new HashSet<string>());
 
     private static void ValidateDay(DayDefinition day, HashSet<string> gifts)
     {
@@ -40,7 +43,7 @@ public static partial class SeasonValidator
             switch (block)
             {
                 case MessageDefinition message:
-                    Require(Text(message.Text), "Message text is required.");
+                    Require(Text(message.Text) && ValidFormat(message.Format), "Message text and valid formatting are required.");
                     break;
                 case LinkDefinition link:
                     Require(Text(link.Label) && Uri.TryCreate(link.Url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && string.IsNullOrEmpty(uri.UserInfo), "Links need a label and HTTPS URL.");
@@ -65,8 +68,17 @@ public static partial class SeasonValidator
                     Require(Text(gift.Brand) && Text(gift.Message) && Text(gift.Amount) && Id(gift.GiftRef) && gifts.Add(gift.GiftRef), "Gift details and a unique reference are required.");
                     break;
                 case EmailDefinition email:
-                    Require(Text(email.Subject, 200) && Text(email.Text), "Email subject and body are required.");
+                    Require(Text(email.Subject, 200) && Text(email.Text) && ValidFormat(email.Format), "Email subject and body are required.");
                     prerequisites.Add(block.Id);
+                    break;
+                case ImageDefinition image:
+                    Require(ValidPhoto(image.Photo), "Image requires a private media ID and alt text.");
+                    break;
+                case GalleryDefinition gallery:
+                    Require(gallery.Photos is { Count: > 0 and <= 10 } && gallery.Photos.All(ValidPhoto), "Gallery requires 1–10 valid photos.");
+                    break;
+                case RevealDefinition reveal:
+                    Require(Text(reveal.Text), "Reveal heading is required.");
                     break;
                 default: throw new InvalidDataException("Unknown block type.");
             }
@@ -81,6 +93,9 @@ public static partial class SeasonValidator
 
     private static void ValidateChoices(IReadOnlyList<Choice> choices) => Require(choices is { Count: >= 2 and <= 10 } && choices.All(c => c is not null && Id(c.Id) && Text(c.Label)) && choices.Select(c => c.Id).Distinct().Count() == choices.Count, "Choices must have unique IDs and labels.");
     private static bool Id(string? value) => value is not null && ValidId().IsMatch(value);
+    private static bool ValidFormat(string? format) => format is null or "plain" or "markdown";
+    public static bool ValidMediaId(string? value) => value is not null && Guid.TryParseExact(value, "N", out _) && value == value.ToLowerInvariant();
+    private static bool ValidPhoto(Photo? photo) => photo is not null && ValidMediaId(photo.MediaId) && Text(photo.Alt, 300) && (photo.Caption is null || photo.Caption.Length <= 1000);
     private static bool Text(string? value, int max = 8000) => !string.IsNullOrWhiteSpace(value) && value.Length <= max;
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
 }

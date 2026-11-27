@@ -2,7 +2,7 @@
 
 An open-source, installable Advent-style countdown calendar for sharing little surprises, messages, and activities. Built with Vue 3, TypeScript, Vite, and ASP.NET Core on .NET 10.
 
-**Project status:** Public demo and private-mode foundation. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, basic recipient management and email-gated reveals are implemented. The rich content editor, media uploads, gift email and scheduled reminders/push remain in development. Do not use this version for a live family launch until those features and real-device checks are complete.
+**Project status:** Public demo and private-mode calendar studio. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, visual draft/publish authoring, private photos, galleries, rich text and email-gated reveals are implemented. Gift email, scheduled reminders/push, and production private hosting remain in development. Complete live provider/device checks before a family launch.
 
 ## Try the demo locally
 
@@ -70,11 +70,17 @@ Use a fresh, disposable emulator for these tests. The optional live Azure adapte
 docker compose -f compose.private-test.yaml up --build
 ```
 
-Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and request a link for `admin@example.test`. This explicit Development-only loopback mode writes fictional email to a local mailbox inside the container, never to the internet. Inspect it with `docker compose -f compose.private-test.yaml exec private-test ls /tmp/countdown-test-mail`, then read the named JSON file using `cat` through the same command. Open the captured link and confirm. Create fictional recipients/test calendars in the dashboard. The editor is not yet implemented, so upload initial validated season content separately (see the deployment notes). Stop with `docker compose -f compose.private-test.yaml down`.
+Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and request a link for `admin@example.test`. This explicit Development-only loopback mode writes fictional email to a local mailbox inside the container, never to the internet. Inspect it with `docker compose -f compose.private-test.yaml exec private-test ls /tmp/countdown-test-mail`, then read the named JSON file using `cat` through the same command. Open the captured link and confirm. Create a fictional test recipient in the Recipients tab, then open Calendar studio and create its 24 days. Stop with `docker compose -f compose.private-test.yaml down`.
+
+### Calendar studio
+
+Choose a recipient and day and assemble ordered blocks using the visual editor. Add messages, photos, galleries, links, trivia, polls, riddles, gifts, emails and reveal headings. Formatting controls add rich text; the preview shows the rendered result. Drag or use the move buttons to reorder, select prior-block prerequisites, copy days or whole calendars, and fill empty days with reusable content. Gift codes must be assigned independently and are never copied. The dashboard resizes uploaded photos to JPEG in-browser, removing original metadata; private Blob media is served only to an authorized administrator or a recipient who can see that exact block on an available day.
+
+Save drafts without publishing; preview gates using simulated completed challenges/email sends (no real messages or progress changes). Publish checks all 24 days of each included calendar, references, gift ownership, uploaded media, draft/publication versions and frozen days. Previously available live days and opened test days cannot be changed. A test calendar can be reset for further experiments. Private JSON import/export contains content and gift assignments, not image bytes; keep exports local/private and use the same media storage when importing.
 
 ## How it works
 
-- `frontend/` — Vue routes, calendar and story views, installable web app shell. The service worker caches only public app assets, never API responses.
+- `frontend/` — Vue routes, calendar/story views, lazy-loaded visual admin studio, installable web app shell. The service worker caches only public app assets, never API responses.
 - `backend/Countdown.Core/` — typed content definitions, season validation, date availability, challenge rules and explicit safe projections.
 - `backend/Countdown.Api/` — same-origin HTTP API, independent demo and private modes, Blob persistence, magic links, admin account management, email sender, and static hosting.
 - `backend/Countdown.Tests/` — core rules and private-mode integration tests.
