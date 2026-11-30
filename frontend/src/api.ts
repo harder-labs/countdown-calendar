@@ -1,6 +1,6 @@
 export type DoorState = 'locked' | 'available' | 'opened'
 export interface Calendar { year: number; localDate: string; items: { day: number; state: DoorState }[] }
-export interface Profile { displayName: string; year: number; mode: 'demo' | 'private'; localDate: string; isTest?: boolean; timeZone?: string; automaticEmail?: boolean }
+export interface Profile { displayName: string; year: number; mode: 'demo' | 'private'; localDate: string; isTest?: boolean; timeZone?: string; automaticEmail?: boolean; reminderEmail?: boolean; reminderPush?: boolean; pushPublicKey?: string; preview?: boolean }
 export interface Choice { id: string; label: string }
 export interface VisiblePhoto { url: string; alt: string; caption?: string }
 export type Block = { id: string } & (

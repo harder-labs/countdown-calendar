@@ -19,6 +19,8 @@ public sealed class Account
     public DateTimeOffset? TestNow { get; set; }
     public int ProgressVersion { get; set; }
     public bool AutomaticEmail { get; set; } = true;
+    public bool ReminderEmail { get; set; }
+    public bool ReminderPush { get; set; }
     public LoginLink? Link { get; set; }
     public List<LoginSession> Sessions { get; set; } = [];
     public List<DateTimeOffset> LinkRequests { get; set; } = [];
@@ -111,7 +113,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
             current.LinkRequests.RemoveAll(at => at <= now.AddHours(-1));
             if (current.LinkRequests.Count >= 5 || current.LinkRequests.Any(at => at > now.AddSeconds(-60))) return (null, false);
             current.LinkRequests.Add(now);
-            current.Link = new(hash, now.AddMinutes(15), returnPath);
+            current.Link = new(hash, options.PreviewMode ? now.AddHours(24) : now.AddMinutes(15), returnPath);
             return (current, true);
         }, ct);
         if (!issued) return;
@@ -119,7 +121,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         try
         {
             await email.Send(account.Email, "Your Countdown Calendar sign-in link",
-                $"Open this link to sign in to Countdown Calendar. It expires in 15 minutes.\n\n{link}\n\nIf you did not request this link, ignore this email.",
+                $"Open this link to sign in to Countdown Calendar. It expires in {(options.PreviewMode ? "24 hours (preview only)" : "15 minutes")}.\n\n{link}\n\nIf you did not request this link, ignore this email.",
                 "login-" + hash, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
@@ -184,6 +186,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     public async Task<Account> Create(CreateRecipient input, CancellationToken ct)
     {
         var emailAddress = NormalizeEmail(input.Email) ?? throw new ArgumentException("Enter a valid email.");
+        if (options.PreviewMode && !emailAddress.EndsWith(".test", StringComparison.Ordinal)) throw new ArgumentException("Use a fictional .test email in this preview.");
         ValidateProfile(input.DisplayName, input.TimeZone);
         if (!input.IsTest && input.TestNow is not null) throw new ArgumentException("Only a test calendar can have a simulated clock.");
         // The index claims a random ID for this email. If a write is interrupted, a later retry can finish it.
@@ -228,6 +231,13 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         current.Link = null; current.Sessions.Clear();
     }, ct);
     public Task<Account?> SetAutomaticEmail(string id, bool enabled, CancellationToken ct) => ChangeRecipient(id, current => current.AutomaticEmail = enabled, ct);
+
+    public Task<Account?> SetReminders(string id, bool email, bool push, CancellationToken ct) => ChangeRecipient(id, current =>
+    {
+        current.ReminderEmail = email;
+        current.ReminderPush = push;
+    }, ct);
+    public string? SessionHash(HttpContext context) => context.Request.Cookies.TryGetValue(CookieName(Recipient), out var value) && ParseToken(value) is { } token ? Hash(token.Secret) : null;
 
     private async Task<Account?> ChangeRecipient(string id, Action<Account> action, CancellationToken ct)
     {

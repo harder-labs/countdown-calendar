@@ -8,7 +8,7 @@ public sealed record PrivateCalendarDay(int Year, int Day, string State, IReadOn
 public sealed record PrivateDayContext(Account Account, int Year, int Day, DayDefinition Definition, string ProgressKey, Dictionary<string, GiftAssignment> Gifts);
 public sealed record EmailDelivery(string State, string Claim, DateTimeOffset LeaseUntil, int Attempts);
 
-public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content, PrivateMedia media, PrivateOptions options, TimeProvider time, IEmailSender sender, ILogger<PrivateCalendars> logger)
+public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content, PrivateMedia media, PrivateOptions options, TimeProvider time, IEmailSender sender, DeliveryCoordinator deliveries)
 {
     public DateOnly LocalDate(Account account) => Availability.LocalDate(
         account.IsTest && account.TestNow is { } simulated ? simulated : time.GetUtcNow(),
@@ -96,6 +96,29 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return await ReadDay(day, ct);
     }
 
+    public async Task<object> SendGift(PrivateDayContext day, string id, CancellationToken ct)
+    {
+        var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value ?? new();
+        var gift = day.Definition.Blocks.OfType<GiftDefinition>().SingleOrDefault(g => g.Id == id && DayRules.IsVisible(g, progress));
+        var code = gift is null ? null : PrivateContent.BoundGift(day.Gifts, day.Account.Id, day.Year, day.Day, gift);
+        if (progress.FirstOpenedAt is null || gift is null || code is null) throw new KeyNotFoundException();
+        var deliveryId = DeliveryCoordinator.Id("gift", day.ProgressKey + "/" + id);
+        var state = await deliveries.Run(deliveryId, token => sender.Send(day.Account.Email, "Your Countdown Calendar gift",
+            $"{gift.Brand} — {gift.Amount}\n\n{gift.Message}\n\nYour gift: {code}", deliveryId, token), ct);
+        return new { state };
+    }
+
+    public async Task RetryOpenedEmails(Account account, CancellationToken ct)
+    {
+        var prefix = Prefix(account, options.Year);
+        foreach (var key in await blobs.Keys("state", prefix, ct))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(key), out var day) || !Available(account, options.Year, day)) continue;
+            var context = await Day(account, options.Year, day, ct);
+            if (context is not null) await DispatchEligible(context, null, ct, retryOnly: !account.AutomaticEmail);
+        }
+    }
+
     private Task<PrivateCalendarDay> Project(PrivateDayContext day, DayProgress progress, CancellationToken ct)
     {
         return Task.FromResult(new PrivateCalendarDay(day.Year, day.Day, progress.FirstOpenedAt is null ? "available" : "opened",
@@ -112,7 +135,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return index >= photos.Count ? null : await media.Read(photos[index].MediaId, ct);
     }
 
-    private async Task DispatchEligible(PrivateDayContext day, string? explicitId, CancellationToken ct)
+    private async Task DispatchEligible(PrivateDayContext day, string? explicitId, CancellationToken ct, bool retryOnly = false)
     {
         // Walk in content order, refreshing persisted gate state after each dispatch.
         foreach (var block in day.Definition.Blocks.OfType<EmailDefinition>())
@@ -120,30 +143,9 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
             if (explicitId is not null && block.Id != explicitId) continue;
             var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value;
             if (progress is null || !DayRules.EligibleEmails(day.Definition, progress).Any(email => email.Id == block.Id)) continue;
-            var keyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(day.ProgressKey + "/" + block.Id)));
-            var key = "deliveries/content-" + keyHash + ".json";
-            var claim = Guid.NewGuid().ToString("N");
-            var state = await blobs.Change<EmailDelivery, string>("state", key, current =>
-            {
-                if (current?.State == "sent") return (null, "sent");
-                var now = time.GetUtcNow();
-                if (current is not null && (current.LeaseUntil > now || current.Attempts >= 4)) return (null, "pending");
-                return (new("pending", claim, now.AddMinutes(2), (current?.Attempts ?? 0) + 1), "claimed");
-            }, ct);
-            if (state == "claimed")
-            {
-                try
-                {
-                    await sender.Send(day.Account.Email, block.Subject, block.Text, "content-" + keyHash, ct, RichText.Render(block.Text, block.Format));
-                    state = await blobs.Change<EmailDelivery, string>("state", key, current =>
-                        current?.Claim == claim ? (current with { State = "sent" }, "sent") : (null, current?.State ?? "pending"), ct);
-                }
-                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
-                {
-                    logger.LogWarning("A calendar email could not be submitted; it remains pending.");
-                    continue;
-                }
-            }
+            var deliveryId = DeliveryCoordinator.Id("content", day.ProgressKey + "/" + block.Id);
+            if (retryOnly && await blobs.Read<EmailDelivery>("state", DeliveryCoordinator.Key(deliveryId), ct) is null) continue;
+            var state = await deliveries.Run(deliveryId, token => sender.Send(day.Account.Email, block.Subject, block.Text, deliveryId, token, RichText.Render(block.Text, block.Format)), ct);
             if (state == "sent")
             {
                 await blobs.Change<DayProgress, bool>("state", day.ProgressKey, current =>

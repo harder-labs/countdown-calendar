@@ -8,7 +8,14 @@ interface Recipient {
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
 }
 const router = useRouter()
-const ready = ref(false); const year = ref(2026); const tab = ref<'calendar'|'recipients'>('calendar')
+const ready = ref(false); const year = ref(2026); const tab = ref<'calendar'|'recipients'|'mail'>('calendar')
+const preview = ref(false)
+const mailbox = ref<{email:string; subject:string; text:string; sentAt:string}[]>([])
+async function loadMail() { try { mailbox.value = await request('/admin/preview-mail'); tab.value = 'mail' } catch (e) { handle(e) } }
+function signInLink(message: string) {
+  const link = message.split(/\s+/).find(word => word.startsWith(location.origin + '/auth/confirm#'))
+  return link
+}
 const recipients = ref<Recipient[]>([]); const loading = ref(false); const error = ref(''); const feedback = ref('')
 const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
 const clocks = reactive<Record<string, string>>({})
@@ -20,7 +27,7 @@ function handle(e: unknown) {
 async function load() {
   loading.value = true; error.value = ''
   try {
-    year.value = (await request<{year:number}>('/admin/me')).year
+    const me = await request<{year:number;preview:boolean}>('/admin/me'); year.value = me.year; preview.value = me.preview
     recipients.value = await request<Recipient[]>('/admin/recipients'); ready.value = true
     for (const a of recipients.value) clocks[a.id] = a.testNow?.slice(0, 16) ?? ''
   } catch (e) { handle(e) } finally { loading.value = false }
@@ -51,8 +58,12 @@ onMounted(load)
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
-    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button></div>
+    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
     <CalendarEditor v-if="ready" v-show="tab==='calendar'" :recipients="recipients" :year="year" @unauthorized="router.replace('/admin/login')"/>
+    <template v-if="tab==='mail'">
+      <article class="block"><h2>Fictional preview mailbox</h2><p>Only this administrator can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>
+      <article v-for="m in mailbox" :key="m.sentAt + m.email" class="block"><h3>{{ m.subject }}</h3><p>{{ m.email }} · {{ new Date(m.sentAt).toLocaleString() }}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.text }}</p><a v-if="signInLink(m.text)" :href="signInLink(m.text)" class="primary">Open test sign-in link</a></article>
+    </template>
     <template v-if="tab==='recipients'">
     <article class="block">
       <h2>Create a recipient</h2>

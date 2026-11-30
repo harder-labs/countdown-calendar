@@ -35,3 +35,15 @@ public sealed class TestMailboxSender(PrivateOptions options) : IEmailSender
         await File.WriteAllTextAsync(filename, JsonSerializer.Serialize(new { email, subject, text, html }), ct);
     }
 }
+
+public sealed record PreviewMail(string Email, string Subject, string Text, string? Html, DateTimeOffset SentAt);
+
+// A separate HTTPS preview with fictional addresses, never a real sender or a production fallback.
+public sealed class PreviewMailboxSender(BlobDocuments blobs, TimeProvider time) : IEmailSender
+{
+    public async Task Send(string email, string subject, string text, string idempotencyKey, CancellationToken ct, string? html = null)
+    {
+        if (!email.EndsWith(".test", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Preview email must be fictional.");
+        await blobs.Write("state", "preview-mail/" + idempotencyKey + ".json", new PreviewMail(email, subject, text, html, time.GetUtcNow()), ct: ct);
+    }
+}

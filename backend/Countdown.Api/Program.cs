@@ -8,7 +8,8 @@ var builder = WebApplication.CreateBuilder(args);
 var mode = builder.Configuration["Calendar:Mode"];
 var isDemo = string.Equals(mode, "Demo", StringComparison.OrdinalIgnoreCase);
 var isPrivateTest = string.Equals(mode, "PrivateTest", StringComparison.Ordinal);
-if (!isDemo && !isPrivateTest && !string.Equals(mode, "Private", StringComparison.Ordinal))
+var isPreview = string.Equals(mode, "Preview", StringComparison.Ordinal);
+if (!isDemo && !isPrivateTest && !isPreview && !string.Equals(mode, "Private", StringComparison.Ordinal))
     throw new InvalidOperationException("Choose explicit Calendar__Mode=Demo or Private.");
 var publicOrigin = builder.Configuration["Calendar:PublicOrigin"]?.TrimEnd('/');
 if (publicOrigin is not null && (!Uri.TryCreate(publicOrigin, UriKind.Absolute, out var originUri)
@@ -18,7 +19,7 @@ if (publicOrigin is not null && (!Uri.TryCreate(publicOrigin, UriKind.Absolute, 
 if (!isDemo)
 {
     if (publicOrigin is null) throw new InvalidOperationException("Private mode requires Calendar:PublicOrigin.");
-    builder.Services.AddPrivateCalendar(builder.Configuration, builder.Environment, publicOrigin, isPrivateTest);
+    builder.Services.AddPrivateCalendar(builder.Configuration, builder.Environment, publicOrigin, isPrivateTest, isPreview);
 }
 else builder.Services.AddMemoryCache(options => options.SizeLimit = 5000);
 builder.Services.AddSingleton(TimeProvider.System);

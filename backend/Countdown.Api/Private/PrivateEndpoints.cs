@@ -3,6 +3,7 @@ using Countdown.Core;
 namespace Countdown.Api.Private;
 
 public sealed record EmailPreference(bool AutomaticEmail);
+public sealed record ReminderPreference(bool Email, bool Push);
 
 public static class PrivateEndpoints
 {
@@ -16,6 +17,9 @@ public static class PrivateEndpoints
         var options = app.Services.GetRequiredService<PrivateOptions>();
         var content = app.Services.GetRequiredService<PrivateContent>();
         var media = app.Services.GetRequiredService<PrivateMedia>();
+        var blobs = app.Services.GetRequiredService<BlobDocuments>();
+        var push = app.Services.GetRequiredService<CalendarPush>();
+        var pushSettings = app.Services.GetRequiredService<PushSettings>();
 
         app.MapPost("/api/auth/request-link", async (LinkRequest request, HttpContext context) =>
         {
@@ -48,7 +52,7 @@ public static class PrivateEndpoints
         recipient.MapGet("/me", (HttpContext context) =>
         {
             var account = Current(context);
-            return Results.Ok(new { account.DisplayName, options.Year, mode = "private", account.IsTest, account.TimeZone, account.AutomaticEmail, localDate = calendars.LocalDate(account) });
+            return Results.Ok(new { account.DisplayName, options.Year, mode = "private", account.IsTest, account.TimeZone, account.AutomaticEmail, account.ReminderEmail, account.ReminderPush, pushPublicKey = pushSettings.Enabled ? pushSettings.PublicKey : null, preview = options.PreviewMode, localDate = calendars.LocalDate(account) });
         });
         recipient.MapGet("/years/{year:int}/calendar", async (int year, HttpContext context) =>
         {
@@ -60,6 +64,28 @@ public static class PrivateEndpoints
             var account = await accounts.SetAutomaticEmail(Current(c).Id, preference.AutomaticEmail, c.RequestAborted);
             return account is null ? Results.NotFound() : Results.Ok(new { account.AutomaticEmail });
         });
+        recipient.MapPost("/preferences/reminders", async (ReminderPreference input, HttpContext c) =>
+        {
+            var account = await accounts.SetReminders(Current(c).Id, input.Email, input.Push && pushSettings.Enabled, c.RequestAborted);
+            return account is null ? Results.NotFound() : Results.Ok(new { account.ReminderEmail, account.ReminderPush });
+        });
+        recipient.MapPost("/push/subscribe", async (PushInput input, HttpContext c) =>
+        {
+            try { await push.Subscribe(Current(c), accounts.SessionHash(c)!, input, c.RequestAborted); return Results.NoContent(); }
+            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
+        });
+        recipient.MapPost("/push/unsubscribe", async (PushInput input, HttpContext c) =>
+        {
+            await push.Unsubscribe(Current(c), accounts.SessionHash(c)!, input.Endpoint, c.RequestAborted);
+            return Results.NoContent();
+        });
+        recipient.MapPost("/push/test", async (HttpContext c) =>
+        {
+            await push.Send(Current(c), accounts.SessionHash(c), Current(c).Id + "/" + (DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 300), $"/years/{options.Year}", true, c.RequestAborted);
+            return Results.Accepted();
+        });
+        recipient.MapPost("/years/{year:int}/days/{day:int}/gifts/{id}/send", (int year, int day, string id, HttpContext c) =>
+            WithDay(year, day, c, async d => Results.Ok(await calendars.SendGift(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}", (int year, int day, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.ReadDay(d, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/open", (int year, int day, HttpContext c) =>
@@ -72,7 +98,14 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
 
         var admin = Authorized("/api/admin", PrivateAccounts.Admin);
-        admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin" }));
+        admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin", preview = options.PreviewMode }));
+        admin.MapGet("/preview-mail", async (HttpContext c) =>
+        {
+            if (!options.PreviewMode) return Results.NotFound();
+            var keys = await blobs.Keys("state", "preview-mail/", c.RequestAborted);
+            var messages = await Task.WhenAll(keys.Select(async key => (await blobs.Read<PreviewMail>("state", key, c.RequestAborted))?.Value));
+            return Results.Ok(messages.OfType<PreviewMail>().OrderByDescending(m => m.SentAt));
+        });
         admin.MapGet("/recipients", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok((await accounts.List(c.RequestAborted))
             .Where(a => a.Role == PrivateAccounts.Recipient).Select(AdminProfile).ToArray())));
         admin.MapPost("/recipients", async (CreateRecipient input, HttpContext c) =>

@@ -2,7 +2,7 @@
 
 An open-source, installable Advent-style countdown calendar for sharing little surprises, messages, and activities. Built with Vue 3, TypeScript, Vite, and ASP.NET Core on .NET 10.
 
-**Project status:** Public demo and private-mode calendar studio. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, visual draft/publish authoring, private photos, galleries, rich text and email-gated reveals are implemented. Gift email, scheduled reminders/push, and production private hosting remain in development. Complete live provider/device checks before a family launch.
+**Project status:** Public demo and private-mode calendar studio. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, visual draft/publish authoring, private photos, galleries, rich text and email-gated reveals are implemented. Gift email, in-app local-time reminders, Web Push and an authenticated fictional Azure preview are implemented. Complete real email provider and physical-device notification checks before a family launch.
 
 ## Try the demo locally
 
@@ -93,7 +93,7 @@ The browser receives only the blocks it is allowed to see. Earlier challenge com
 
 The intended hosting is Azure Container Apps with a public demo and a separately configured private family instance. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), or `PrivateTest` (local-only Development, Azurite and a captured test mailbox). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
 
-Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. Private mode uses role-scoped email magic links and one private Blob account for content and state; the planned lightweight reminder worker will send email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
+Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. Private mode uses role-scoped email magic links and one private Blob account for content and state; the lightweight reminder worker sends email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
 
 ## License
 

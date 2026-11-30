@@ -39,6 +39,10 @@ async function sendEmail(id: string) {
     await nextTick(); document.getElementById('block-' + reveal)?.focus()
   } catch (e) { handleError(e) } finally { busy.value = false }
 }
+async function sendGift(id: string) {
+  busy.value = true
+  try { const result = await request<{state:string}>(path + '/gifts/' + id + '/send', {}); copied.value = result.state === 'sent' ? 'Gift emailed.' : 'Gift email pending; try again shortly.' } catch(e) { handleError(e) } finally { busy.value=false }
+}
 async function copy(code: string) { try { await navigator.clipboard.writeText(code); copied.value = 'Code copied.' } catch { copied.value = 'Select the code to copy it manually.' } }
 async function resume() {
   if (document.visibilityState !== 'visible' || busy.value || !day.value) return
@@ -58,7 +62,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', resume))
       <h2 v-else-if="block.type === 'reveal'">{{block.text}}</h2>
       <template v-else-if="block.type === 'image' || block.type === 'gallery'"><figure v-for="photo in block.photos" :key="photo.url" class="photo-figure"><img :src="photo.url" :alt="photo.alt" class="recipient-photo" loading="lazy"/><figcaption v-if="photo.caption">{{photo.caption}}</figcaption></figure></template>
       <a v-else-if="block.type === 'link'" :href="block.url" target="_blank" rel="noopener noreferrer" class="link-button">{{ block.label }} ↗</a>
-      <template v-else-if="block.type === 'gift'"><p class="eyebrow">✦ A special surprise</p><h2>{{ block.brand }}</h2><h3>{{ block.amount }}</h3><p>{{ block.text }}</p><code v-if="block.code">{{ block.code }}</code><button v-if="block.code" class="primary" @click="copy(block.code)">Copy code</button><p role="status">{{ copied }}</p></template>
+      <template v-else-if="block.type === 'gift'"><p class="eyebrow">✦ A special surprise</p><h2>{{ block.brand }}</h2><h3>{{ block.amount }}</h3><p>{{ block.text }}</p><code v-if="block.code">{{ block.code }}</code><button v-if="block.code" class="primary" @click="copy(block.code)">Copy code</button><button v-if="block.code && day.mode === 'private'" class="secondary" :disabled="busy" @click="sendGift(block.id)">Email my gift</button><p role="status">{{ copied }}</p></template>
       <template v-else-if="block.type === 'email'"><p class="eyebrow">A little email</p><h2>{{ block.emailSent ? (day.mode === 'demo' ? 'Demo email sent' : 'Email sent') : 'An email surprise' }}</h2><p v-if="day.mode === 'demo'">No real email is sent in this fictional calendar.</p><p v-else-if="block.emailSent">Check your inbox when you're ready.</p><button v-else class="primary" :disabled="busy" @click="sendEmail(block.id)">Send this email</button></template>
       <ChallengeBlock v-else :block="block" :busy="busy" @answer="submit" />
     </article>

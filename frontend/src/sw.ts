@@ -15,3 +15,18 @@ precacheAndRoute(self.__WB_MANIFEST)
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
   allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
 }))
+
+self.addEventListener('push', event => {
+  const payload = event.data?.json() ?? {}
+  event.waitUntil(self.registration.showNotification('Countdown Calendar', {
+    body: typeof payload.body === 'string' ? payload.body : 'A new door is waiting.',
+    tag: typeof payload.tag === 'string' ? payload.tag : 'countdown',
+    data: { url: typeof payload.url === 'string' && /^\/years\/\d{4}(?:\/days\/\d{1,2})?$/.test(payload.url) ? payload.url : '/' }
+  }))
+})
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const target = new URL(event.notification.data?.url || '/', self.location.origin)
+  if (target.origin !== self.location.origin) return
+  event.waitUntil(self.clients.openWindow(target.href))
+})

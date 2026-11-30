@@ -170,6 +170,21 @@ public sealed class PrivateIntegrationTests
             var delivery = (await blobs.Read<EmailDelivery>("state", deliveryKey, ct))!.Value;
             Assert.Equal(1, delivery.Attempts);
             Assert.Equal("sent", delivery.State);
+            var giftSends = await Task.WhenAll(Post(alice, day + "/gifts/gift/send", new { }), Post(alice, day + "/gifts/gift/send", new { }));
+            Assert.All(giftSends, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            Assert.Single(Directory.GetFiles(mailbox, "gift-*.json"));
+
+            var coordinator = factory.Services.GetRequiredService<DeliveryCoordinator>();
+            var retryId = DeliveryCoordinator.Id("test", "retry");
+            var sends = 0;
+            Assert.Equal("pending", await coordinator.Run(retryId, _ => { sends++; throw new HttpRequestException(); }, ct));
+            Assert.Equal("pending", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal(1, sends);
+            clock.Now = clock.Now.AddMinutes(3);
+            Assert.Equal("sent", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal("sent", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal(2, sends);
+
             var adminProgress = await Json(await admin.GetAsync($"/api/admin/recipients/{aId}/progress", ct));
             Assert.True(adminProgress.GetProperty("days")[2].GetProperty("opened").GetBoolean());
             Assert.Equal(1, adminProgress.GetProperty("days")[2].GetProperty("completedChallenges").GetInt32());

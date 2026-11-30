@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Countdown.Core;
+using Countdown.Api.Private;
 using Xunit;
 
 namespace Countdown.Tests;
@@ -9,6 +10,14 @@ public sealed class CalendarTests
     private static Season Sample() => SeasonLoader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo-season.json")));
     private static DayDefinition Day(int day) => Sample().Calendars.Single().Days[new DateOnly(2026, 12, day)];
     private static string Gift(GiftDefinition _) => "DEMO-NOT-REDEEMABLE";
+
+    [Theory]
+    [InlineData("https://fcm.googleapis.com/fcm/send/example", true)]
+    [InlineData("https://updates.push.services.mozilla.com/wpush/v2/example", true)]
+    [InlineData("https://web.push.apple.com/example", true)]
+    [InlineData("https://example.test/push", false)]
+    [InlineData("http://fcm.googleapis.com/example", false)]
+    public void PushDestinationsAreLimitedToSupportedProviders(string url, bool expected) => Assert.Equal(expected, CalendarPush.ValidEndpoint(url));
 
     [Fact]
     public void DemoHasTwentyFourDays() => Assert.Equal(24, Sample().Calendars.Single().Days.Count);
