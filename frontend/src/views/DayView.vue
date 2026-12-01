@@ -10,7 +10,7 @@ const path = `/years/${year}/days/${number}`
 function handleError(e: unknown) { if (e instanceof ApiError && e.status === 401) { day.value = undefined; void router.replace({ path: '/login', query: { returnPath: route.path } }) } else error.value = errorMessage(e) }
 async function load() {
   busy.value = true; error.value = ''
-  try { day.value = await request<Day>(`${path}/open`, {}) }
+  try { day.value = await request<Day>(`${path}/open`, {}, 'POST', { retryTransient: true }) }
   catch (e) { handleError(e) } finally { busy.value = false }
 }
 async function submit(id: string, answer: { choiceId?: string; textAnswer?: string }) {
