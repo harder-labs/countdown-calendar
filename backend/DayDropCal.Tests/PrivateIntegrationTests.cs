@@ -142,6 +142,30 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
             Assert.NotNull(await blobs.Read<SeasonPublication>("content", "2026/publication.json", ct));
+            // Progressive authoring: future empty and filled doors have identical recipient summaries.
+            var bobBefore = await bob.GetStringAsync("/api/years/2026/calendar", ct);
+            copyDays[new DateOnly(2026, 12, 24)] = new([]);
+            var partial = new SeasonPublication(edited, gifts);
+            var current = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = partial, revision = current.GetProperty("revision").GetString() }));
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision = saved.GetProperty("revision").GetString(), publishedRevision = current.GetProperty("publishedRevision").GetString() })).StatusCode);
+            Assert.Equal(bobBefore, await bob.GetStringAsync("/api/years/2026/calendar", ct));
+            Assert.Equal(HttpStatusCode.Locked, (await bob.GetAsync("/api/years/2026/days/24", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-24T00:00:00Z" })).StatusCode);
+            var notReady = await Post(bob, "/api/years/2026/days/24/open", new { });
+            Assert.Equal(HttpStatusCode.Locked, notReady.StatusCode);
+            Assert.Contains("not quite ready", await notReady.Content.ReadAsStringAsync(ct));
+            Assert.Null(await blobs.Read<DayProgress>("state", $"progress/{bId}/2026/0/24.json", ct));
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-01T00:00:00Z" })).StatusCode);
+            current = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            copyDays[new DateOnly(2026, 12, 24)] = new([new MessageDefinition("note", null, "A newly authored future surprise")]);
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = current.GetProperty("revision").GetString() }));
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision = saved.GetProperty("revision").GetString(), publishedRevision = current.GetProperty("publishedRevision").GetString() })).StatusCode);
+            Assert.Equal(bobBefore, await bob.GetStringAsync("/api/years/2026/calendar", ct));
+            Assert.Equal(HttpStatusCode.Locked, (await bob.GetAsync("/api/years/2026/days/24", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-24T00:00:00Z" })).StatusCode);
+            Assert.Contains("A newly authored future surprise", await bob.GetStringAsync("/api/years/2026/days/24", ct));
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-01T00:00:00Z" })).StatusCode);
             var newBob = await Json(await bob.GetAsync("/api/years/2026/days/1", ct));
             Assert.Contains("<strong>Bob draft</strong>", newBob.GetProperty("blocks")[0].GetProperty("html").GetString());
 

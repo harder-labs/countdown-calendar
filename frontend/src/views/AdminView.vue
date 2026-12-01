@@ -20,6 +20,7 @@ const recipients = ref<Recipient[]>([]); const loading = ref(false); const error
 const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
 const clocks = reactive<Record<string, string>>({})
 const busy = ref(false)
+const timeZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['America/Chicago','America/New_York','America/Los_Angeles','Europe/London','Europe/Berlin','Asia/Tokyo','Australia/Sydney']
 function handle(e: unknown) {
   if (e instanceof ApiError && e.status === 401) void router.replace('/admin/login')
   else error.value = errorMessage(e)
@@ -53,7 +54,7 @@ async function signOut() {
 onMounted(load)
 </script>
 <template>
-  <div class="day-hero"><p class="eyebrow">Private administrator</p><h1>Calendar management</h1><p>Manage recipients and isolated test calendars.</p></div>
+  <div class="day-hero"><p class="eyebrow">Private administrator</p><h1>Calendar management</h1><p>Create and manage calendars for the people you love, or try things out with a practice calendar.</p></div>
   <section class="story admin-story">
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
@@ -70,31 +71,34 @@ onMounted(load)
       <form class="admin-fields" @submit.prevent="create">
         <label class="input-label">Display name<input v-model="input.displayName" required maxlength="100"/></label>
         <label class="input-label">Email address<input v-model="input.email" type="email" required maxlength="254"/></label>
-        <label class="input-label">IANA time zone<input v-model="input.timeZone" required placeholder="America/Chicago"/></label>
-        <label class="admin-check"><input v-model="input.isTest" type="checkbox"/> Isolated test calendar</label>
-        <label v-if="input.isTest" class="input-label">Simulated date and time (UTC)<input type="datetime-local" v-model="input.testNow"/></label>
+        <label class="input-label">Time Zone<input v-model="input.timeZone" required list="time-zones" placeholder="America/Chicago" aria-describedby="create-time-zone-help"/></label>
+        <p id="create-time-zone-help" class="muted small">Choose a city in their time zone. Doors open at midnight where they live.</p>
+        <datalist id="time-zones"><option v-for="zone in timeZones" :key="zone" :value="zone"/></datalist>
+        <label class="admin-check"><input v-model="input.isTest" type="checkbox"/> Create a practice calendar</label><p class="muted small">A practice calendar lets you pretend it is another day and reset progress without affecting a real recipient.</p>
+        <label v-if="input.isTest" class="input-label">Practice date and time (UTC)<input type="datetime-local" v-model="input.testNow"/></label>
         <button type="submit" class="primary" :disabled="busy">Create recipient</button>
       </form>
     </article>
     <article v-for="a in recipients" :key="a.id" class="block">
       <h2>{{ a.displayName }} <small v-if="a.isTest">· Test</small></h2>
       <p class="muted">{{ a.email }}</p>
-      <p class="small">Calendar ID: <code class="account-id">{{ a.id }}</code></p>
+      <details class="small"><summary>Advanced details</summary><p>Calendar ID: <code class="account-id">{{ a.id }}</code></p></details>
       <form class="admin-fields" @submit.prevent="save(a)">
         <label class="input-label">Display name<input v-model="a.displayName" required maxlength="100"/></label>
-        <label class="input-label">Time zone<input v-model="a.timeZone" required/></label>
-        <label class="admin-check"><input type="checkbox" v-model="a.active"/> Account active</label>
-        <label class="admin-check"><input type="checkbox" v-model="a.automaticEmail"/> Automatically send calendar email blocks</label>
+        <label class="input-label">Time Zone<input v-model="a.timeZone" required list="time-zones"/></label>
+        <label class="admin-check"><input type="checkbox" v-model="a.active"/> Allow this person to sign in</label>
+        <label class="admin-check"><input type="checkbox" v-model="a.automaticEmail"/> Send email surprises automatically</label>
+        <p class="muted small">When a door is opened or a challenge unlocks an email surprise, send it right away. Turn this off to let the recipient press “Send this email” themselves. This does not control daily reminders or the gift email button.</p>
         <button class="primary" :disabled="busy" type="submit">Save recipient</button>
       </form>
       <form v-if="a.isTest" class="admin-fields" @submit.prevent="clock(a)">
-        <label class="input-label">Simulated date and time (UTC)<input v-model="clocks[a.id]" type="datetime-local"/></label>
-        <button class="primary" :disabled="busy" type="submit">Set test clock</button>
+        <label class="input-label">Practice date and time (UTC)<input v-model="clocks[a.id]" type="datetime-local"/></label>
+        <button class="primary" :disabled="busy" type="submit">Set practice date and time</button>
         <button class="secondary" :disabled="busy" type="button" @click="action(a, 'reset')">Reset test progress</button>
       </form>
-      <button class="secondary" :disabled="busy" @click="action(a, 'revoke')">Revoke sign-in sessions</button>
+      <button class="secondary" :disabled="busy" @click="action(a, 'revoke')">Sign this person out everywhere</button>
     </article>
     </template>
-    <button class="primary back-button" @click="signOut">Sign out of administration</button>
+    <button class="primary back-button" @click="signOut">Sign out</button>
   </section>
 </template>

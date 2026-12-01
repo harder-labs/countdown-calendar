@@ -45,6 +45,11 @@ else:
 
 assert b'DayDropCal' in call('/')
 assert b'DayDropCal' in call('/demo')
+for guide in ('/setup', '/create-calendar', '/content-types'):
+    assert b'DayDropCal' in call(guide)
+assert call('/guide-assets/type-message.webp').startswith(b'RIFF')
+assert call('/guide-assets/calendar-tour.gif').startswith(b'GIF')
+assert call('/guide-assets/admin-tour.gif').startswith(b'GIF')
 assert b'DayDropCal' in call('/years/2026/days/5')
 assert b'DayDropCal' in call('/settings')
 assert call('/manifest.webmanifest')

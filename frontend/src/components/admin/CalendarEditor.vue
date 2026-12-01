@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request, errorMessage, type Day } from '../../api'
 import RichTextEditor from './RichTextEditor.vue'
 import PhotoEditor, { type PhotoInput } from './PhotoEditor.vue'
+import PhotoGallery from '../PhotoGallery.vue'
 
 type BlockType = 'message' | 'image' | 'gallery' | 'link' | 'trivia' | 'poll' | 'riddle' | 'gift' | 'email' | 'reveal'
 type Choice = { id: string; label: string }
@@ -33,9 +34,9 @@ const preview = ref<Day>(); const completed = ref<string[]>([]); const sent = re
 const progress = ref<{days:{day:number;opened:boolean;completedChallenges:number;sentEmails:number}[]}>()
 const dragIndex = ref<number>()
 const types: {type:BlockType;label:string}[] = [
-  {type:'message',label:'Message'}, {type:'image',label:'Photo'}, {type:'gallery',label:'Gallery'},
-  {type:'link',label:'Link'}, {type:'trivia',label:'Trivia'}, {type:'poll',label:'Poll'},
-  {type:'riddle',label:'Riddle'}, {type:'gift',label:'Gift'}, {type:'email',label:'Email'}, {type:'reveal',label:'Reveal heading'}
+  {type:'message',label:'Message'}, {type:'image',label:'Photo'}, {type:'gallery',label:'Photo slideshow'},
+  {type:'link',label:'Website link'}, {type:'trivia',label:'Trivia question'}, {type:'poll',label:'Poll'},
+  {type:'riddle',label:'Riddle'}, {type:'gift',label:'Gift card or code'}, {type:'email',label:'Email surprise'}, {type:'reveal',label:'Surprise reveal'}
 ]
 const date = (n:number) => props.year + '-12-' + String(n).padStart(2,'0')
 const id = () => crypto.randomUUID().replaceAll('-','')
@@ -59,10 +60,10 @@ async function save():Promise<boolean> {
   catch(e){fail(e);return false} finally{busy.value=false}
 }
 async function publish() {
-  if (!window.confirm('Publish this saved season to its recipients? Available live doors and opened test doors cannot be changed.')) return
+  if (!window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
   busy.value=true;error.value=''
-  try { apply(await request<Snapshot>('/admin/season/publish',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null})); feedback.value='Season published.' }
+  try { apply(await request<Snapshot>('/admin/season/publish',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null})); feedback.value='Calendars published.' }
   catch(e){fail(e)} finally {busy.value=false}
 }
 function mark() { dirty.value=true; preview.value=undefined }
@@ -93,7 +94,7 @@ function add() {
 }
 function remove(i:number) {
   const block=blocks.value[i]; if(!block || frozen.value || !draft.value)return
-  if(blocks.value.some(b=>b.requires===block.id) && !window.confirm('Other blocks require this block. Remove it? You will need to choose new prerequisites before publishing.'))return
+  if(blocks.value.some(b=>b.requires===block.id) && !window.confirm('Other items unlock after this one. Remove it? Choose new unlock conditions before publishing.'))return
   if(block.type==='gift')delete draft.value.gifts[block.giftRef]
   blocks.value.splice(i,1);mark()
 }
@@ -121,7 +122,7 @@ function clone() {
 function cloneSeason() {
   if(!draft.value || !selected.value || cloneRecipient.value===selected.value)return
   const source=draft.value.season.calendars.find(c=>c.recipientId===cloneRecipient.value)
-  if(!source || !window.confirm('Copy all unfrozen days from the source calendar? Existing draft blocks on those days will be replaced; gift codes will not be copied.'))return
+  if(!source || !window.confirm('Copy all editable days from the source calendar? Existing draft blocks on those days will be replaced; gift codes will not be copied.'))return
   ensureCalendar()
   if(!current.value)return
   for(const n of allDays) {
@@ -189,51 +190,51 @@ onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
 <template>
   <section class="editor-panel">
     <div class="block editor-top">
-      <div><p class="eyebrow">Private authoring · {{ year }}</p><h2>Calendar studio</h2><p class="muted small">{{ dirty ? 'Unsaved draft changes' : snapshot?.publishedRevision ? 'Published season · edit a draft' : 'Draft only · not published' }}</p></div>
-      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish season</button><button class="secondary" :disabled="busy" @click="load">Reload</button></div>
+      <div><p class="eyebrow">Create your calendar · {{ year }}</p><h2>Calendar studio</h2><p class="muted small">{{ dirty ? 'Unsaved draft changes' : snapshot?.publishedRevision ? 'Calendars published · edit your draft' : 'Draft saved privately · not yet published' }}</p></div>
+      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load">Reload draft</button></div>
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
-      <div class="editor-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Export private JSON</button><label class="input-label small">Import private draft<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
+      <div class="editor-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Download draft backup</button><label class="input-label small">Restore draft backup (.json)<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
       <p class="muted small">Draft exports contain private gifts and content. Keep them out of public source control.</p>
     </div>
     <div v-if="draft" class="block">
       <label class="input-label">Recipient<select v-model="selected"><option v-for="a in recipients" :key="a.id" :value="a.id">{{ a.displayName }}{{ a.isTest?' · Test':'' }}</option></select></label>
-      <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.days.filter(d=>d.opened).length}} of 24 opened · {{progress.days.reduce((n,d)=>n+d.completedChallenges,0)}} challenges complete · {{progress.days.reduce((n,d)=>n+d.sentEmails,0)}} email blocks sent</p><button class="secondary" @click="loadProgress">Refresh progress</button></div>
+      <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.days.filter(d=>d.opened).length}} of 24 opened · {{progress.days.reduce((n,d)=>n+d.completedChallenges,0)}} challenges complete · {{progress.days.reduce((n,d)=>n+d.sentEmails,0)}} email surprises sent</p><button class="secondary" @click="loadProgress">Refresh progress</button></div>
       <button v-if="!current && selected" class="primary" @click="ensureCalendar">Create 24-day calendar</button>
       <p v-else-if="!selected" class="muted">Create a recipient in the Recipients tab first.</p>
       <template v-if="current">
-        <div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Frozen':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
-        <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door is frozen to preserve an available day or existing test progress.</p>
+        <p class="muted small">Start with just a few days. Fill the remaining doors and publish again before they open.</p><div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Read-only':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
+        <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door can no longer be edited because it is already available or has been opened in a practice calendar.</p>
         <fieldset class="editor-fieldset" :disabled="frozen || busy">
-          <div class="editor-toolbar"><label class="input-label">New block<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add block</button></div>
-          <details class="clone-tools"><summary>Copy or repeat calendar content</summary><label class="input-label">From recipient<select v-model="cloneRecipient"><option v-for="a in recipients" :value="a.id">{{a.displayName}}</option></select></label><label class="input-label">From day<select v-model.number="cloneDay"><option v-for="n in allDays" :value="n">{{n}}</option></select></label><button class="secondary" type="button" @click="clone">Copy to this day</button><button class="secondary" type="button" @click="fillEmpty" :disabled="!blocks.length">Fill empty days from this day</button><button class="secondary" type="button" @click="cloneSeason" :disabled="cloneRecipient===selected">Copy all unfrozen days</button><p class="muted small">Gift codes are never copied.</p></details>
-          <p v-if="!blocks.length" class="muted">Add a block to begin this door.</p>
+          <div class="editor-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
+          <details class="clone-tools"><summary>Copy or repeat calendar content</summary><label class="input-label">From recipient<select v-model="cloneRecipient"><option v-for="a in recipients" :value="a.id">{{a.displayName}}</option></select></label><label class="input-label">From day<select v-model.number="cloneDay"><option v-for="n in allDays" :value="n">{{n}}</option></select></label><button class="secondary" type="button" @click="clone">Copy to this day</button><button class="secondary" type="button" @click="fillEmpty" :disabled="!blocks.length">Fill empty days from this day</button><button class="secondary" type="button" @click="cloneSeason" :disabled="cloneRecipient===selected">Copy all editable days</button><p class="muted small">Gift codes are never copied.</p></details>
+          <p v-if="!blocks.length" class="muted">Add a message, photo or other item to start this door.</p>
           <article v-for="(block,i) in blocks" :key="block.id" class="editor-card" @dragover.prevent @drop.prevent="dragIndex!==undefined && move(dragIndex,i); dragIndex=undefined" @input="mark" @change="mark">
             <div class="editor-card-head"><strong><span v-if="!frozen" class="drag-handle" draggable="true" @dragstart="beginDrag($event,i)" @dragend="dragIndex=undefined" title="Drag to reorder">⠿ </span>{{i+1}} · {{types.find(t=>t.type===block.type)?.label}}</strong><div class="editor-toolbar"><button type="button" class="secondary" :disabled="i===0" @click="move(i,i-1)" :aria-label="'Move block '+(i+1)+' up'">↑</button><button type="button" class="secondary" :disabled="i===blocks.length-1" @click="move(i,i+1)" :aria-label="'Move block '+(i+1)+' down'">↓</button><button type="button" class="secondary" @click="duplicate(i)">Copy</button><button type="button" class="secondary" @click="remove(i)">Remove</button></div></div>
-            <label class="input-label">Show after<select v-model="block.requires"><option :value="null">Always</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Invalid prerequisite — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{p.type}} · {{blocks.indexOf(p)+1}}</option></select></label>
+            <label class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}</option></select></label>
             <RichTextEditor v-if="block.type==='message'" v-model:text="block.text" v-model:format="block.format" label="Message" @update:text="mark" @update:format="mark"/>
             <label v-else-if="block.type==='reveal'" class="input-label">Heading<input v-model="block.text"/></label>
             <PhotoEditor v-else-if="block.type==='image'" v-model="block.photo" @update:model-value="mark"/>
             <template v-else-if="block.type==='gallery'"><div v-for="(_,p) in block.photos" :key="p"><PhotoEditor v-model="block.photos[p]" @update:model-value="mark"/><button type="button" class="secondary" @click="block.photos.splice(p,1);mark()">Remove photo</button></div><button type="button" class="secondary" :disabled="block.photos.length>=10" @click="block.photos.push(blankPhoto());mark()">Add photo</button></template>
-            <template v-else-if="block.type==='link'"><label class="input-label">Link label<input v-model="block.label"/></label><label class="input-label">HTTPS URL<input type="url" v-model="block.url"/></label></template>
-            <template v-else-if="block.type==='gift'"><label class="input-label">Brand<input v-model="block.brand"/></label><label class="input-label">Amount or gift description<input v-model="block.amount"/></label><label class="input-label">Message<textarea v-model="block.message" rows="3"/></label><label class="input-label">Private code or claim link<input :value="giftCode(block)" @input="setGift(block,$event)" autocomplete="off"/></label></template>
+            <template v-else-if="block.type==='link'"><label class="input-label">Link label<input v-model="block.label"/></label><label class="input-label">Website address (https://)<input type="url" v-model="block.url"/></label></template>
+            <template v-else-if="block.type==='gift'"><label class="input-label">Gift name or store<input v-model="block.brand"/></label><label class="input-label">Amount or gift description<input v-model="block.amount"/></label><label class="input-label">Message<textarea v-model="block.message" rows="3"/></label><label class="input-label">Private code or claim link<input :value="giftCode(block)" @input="setGift(block,$event)" autocomplete="off"/></label></template>
             <template v-else-if="block.type==='email'"><label class="input-label">Email subject<input v-model="block.subject" maxlength="200"/></label><RichTextEditor v-model:text="block.text" v-model:format="block.format" label="Email message" @update:text="mark" @update:format="mark"/></template>
             <template v-else>
               <label class="input-label">Question<textarea v-model="block.prompt" rows="2"/></label>
               <template v-if="block.type==='trivia'||block.type==='poll'">
                 <div class="choice-editor" v-for="(choice,c) in block.choices" :key="choice.id"><label class="input-label">Choice {{c+1}}<input v-model="choice.label"/></label><button type="button" class="secondary" :disabled="block.choices.length<=2" @click="block.choices.splice(c,1);mark()">Remove</button></div>
                 <button type="button" class="secondary" :disabled="block.choices.length>=10" @click="block.choices.push(blankChoice());mark()">Add choice</button>
-                <label v-if="block.type==='trivia'" class="input-label">Correct choice<select v-model="block.correctChoiceId"><option v-for="(choice,c) in block.choices" :value="choice.id">{{choice.label||'Choice '+(c+1)}}</option></select></label>
+                <label v-if="block.type==='trivia'" class="input-label">Correct answer<select v-model="block.correctChoiceId"><option v-for="(choice,c) in block.choices" :value="choice.id">{{choice.label||'Choice '+(c+1)}}</option></select></label>
               </template>
-              <template v-if="block.type==='riddle'"><div class="choice-editor" v-for="(_,a) in block.acceptedAnswers" :key="a"><label class="input-label">Accepted answer {{a+1}}<input v-model="block.acceptedAnswers[a]"/></label><button type="button" class="secondary" :disabled="block.acceptedAnswers.length<=1" @click="block.acceptedAnswers.splice(a,1);mark()">Remove</button></div><button type="button" class="secondary" :disabled="block.acceptedAnswers.length>=20" @click="block.acceptedAnswers.push('');mark()">Add alternative</button></template>
-              <template v-if="block.type==='trivia'||block.type==='riddle'"><label class="input-label">Attempts<input type="number" min="1" max="20" v-model.number="block.maxAttempts"/></label><div v-for="(hint,h) in (block.hints??[])" :key="h" class="hint-editor"><label class="input-label">After attempts<input type="number" min="1" :max="block.maxAttempts" v-model.number="hint.afterAttempts"/></label><label class="input-label">Hint<input v-model="hint.text"/></label><button type="button" class="secondary" @click="block.hints?.splice(h,1);mark()">Remove hint</button></div><button type="button" class="secondary" :disabled="(block.hints?.length??0)>=20" @click="(block.hints??=[]).push({afterAttempts:1,text:''});mark()">Add hint</button></template>
+              <template v-if="block.type==='riddle'"><div class="choice-editor" v-for="(_,a) in block.acceptedAnswers" :key="a"><label class="input-label">Correct answer {{a+1}}<input v-model="block.acceptedAnswers[a]"/></label><button type="button" class="secondary" :disabled="block.acceptedAnswers.length<=1" @click="block.acceptedAnswers.splice(a,1);mark()">Remove</button></div><button type="button" class="secondary" :disabled="block.acceptedAnswers.length>=20" @click="block.acceptedAnswers.push('');mark()">Add another correct answer</button></template>
+              <template v-if="block.type==='trivia'||block.type==='riddle'"><label class="input-label">Maximum tries<input type="number" min="1" max="20" v-model.number="block.maxAttempts"/></label><div v-for="(hint,h) in (block.hints??[])" :key="h" class="hint-editor"><label class="input-label">Show hint after this many tries<input type="number" min="1" :max="block.maxAttempts" v-model.number="hint.afterAttempts"/></label><label class="input-label">Hint<input v-model="hint.text"/></label><button type="button" class="secondary" @click="block.hints?.splice(h,1);mark()">Remove hint</button></div><button type="button" class="secondary" :disabled="(block.hints?.length??0)>=20" @click="(block.hints??=[]).push({afterAttempts:1,text:''});mark()">Add hint</button></template>
             </template>
           </article>
         </fieldset>
-        <div class="preview-tools"><h2>Recipient preview</h2><p class="muted small">Simulate completed prerequisites without changing progress or sending email. Unsaved content is saved as a draft first.</p>
-          <label class="admin-check" v-for="(block,i) in blocks.filter(b=>['trivia','poll','riddle'].includes(b.type))" :key="block.id"><input type="checkbox" :value="block.id" v-model="completed"/> Complete {{block.type}} · {{i+1}}</label>
-          <label class="admin-check" v-for="(block,i) in blocks.filter(b=>b.type==='email')" :key="block.id"><input type="checkbox" :value="block.id" v-model="sent"/> Mark email {{i+1}} sent</label>
+        <div class="preview-tools"><h2>Preview for recipient</h2><p class="muted small">See what this door looks like. Check the questions and emails below to pretend they are completed or sent; this does not change anyone’s progress or send real email. Changes are saved as a draft before previewing.</p>
+          <label class="admin-check" v-for="(block,i) in blocks.filter(b=>['trivia','poll','riddle'].includes(b.type))" :key="block.id"><input type="checkbox" :value="block.id" v-model="completed"/> Pretend {{types.find(t=>t.type===block.type)?.label.toLowerCase()}} {{i+1}} is completed</label>
+          <label class="admin-check" v-for="(block,i) in blocks.filter(b=>b.type==='email')" :key="block.id"><input type="checkbox" :value="block.id" v-model="sent"/> Pretend email {{i+1}} was sent</label>
           <button class="primary" :disabled="busy || !blocks.length" @click="showPreview">Preview this door</button>
-          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><template v-else-if="b.type==='image'||b.type==='gallery'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Simulated sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
+          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
         </div>
       </template>
     </div>

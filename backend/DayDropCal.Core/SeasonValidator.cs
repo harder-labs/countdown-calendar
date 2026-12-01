@@ -7,7 +7,7 @@ public static partial class SeasonValidator
     [GeneratedRegex("^[a-zA-Z0-9_-]{1,64}$")]
     private static partial Regex ValidId();
 
-    public static void Validate(Season season)
+    public static void Validate(Season season, bool allowEmptyDays = false)
     {
         Require(season.SchemaVersion == 1 && season.Year is >= 2000 and <= 9998, "Unsupported schema or year.");
         Require(season.Calendars is { Count: > 0 and <= 100 }, "A season must have 1–100 calendars.");
@@ -21,7 +21,7 @@ public static partial class SeasonValidator
             for (var day = 1; day <= 24; day++)
             {
                 Require(calendar.Days.TryGetValue(new DateOnly(season.Year, 12, day), out var definition), $"Missing December {day}.");
-                try { ValidateDay(definition!, gifts); }
+                try { ValidateDay(definition!, gifts, allowEmptyDays); }
                 catch (InvalidDataException ex) { throw new InvalidDataException($"Calendar {calendar.RecipientId}, December {day}: {ex.Message}", ex); }
             }
         }
@@ -29,10 +29,10 @@ public static partial class SeasonValidator
 
     public static void ValidateDay(DayDefinition day) => ValidateDay(day, new HashSet<string>());
 
-    private static void ValidateDay(DayDefinition day, HashSet<string> gifts)
+    private static void ValidateDay(DayDefinition day, HashSet<string> gifts, bool allowEmptyDays = false)
     {
         if (day is null) throw new InvalidDataException("Day cannot be null.");
-        Require(day.Blocks is { Count: > 0 and <= 40 }, "A day needs 1–40 blocks.");
+        Require(day.Blocks is { Count: <= 40 } && (allowEmptyDays || day.Blocks.Count > 0), "A day needs 1–40 blocks.");
         var seen = new HashSet<string>();
         var prerequisites = new HashSet<string>();
         foreach (var block in day.Blocks)

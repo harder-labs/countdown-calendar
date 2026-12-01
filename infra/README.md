@@ -16,9 +16,9 @@ These resources are billable while deployed. For a temporary demo, remove the de
 
 The demo template disables persistent application log storage by setting the environment log destination to null (the representation Azure's API expects). Live log streaming is still available. The HTTPS smoke test also verifies HSTS and secure demo session cookies.
 
-## Private family deployment (foundation; not yet launch-ready)
+## Private family deployment
 
-Private mode now supports Blob-backed accounts, hashed single-use email links, separate recipient/admin sessions, persistent progress, test clocks/reset, gift ownership, email-gated blocks, the visual Calendar studio, validated draft/publish, and authorized private photo/gallery access. Gift email, in-app daily reminders and compatible browser Web Push are implemented; real provider/device checks and the production deployment template remain outstanding. Use a separate resource group, HTTPS domain, and storage account. The eventual private deployment uses one warm app replica and a lightweight in-process reminder service, not a separate scheduled job or Table Storage.
+Private mode now supports Blob-backed accounts, hashed single-use email links, separate recipient/admin sessions, persistent progress, test clocks/reset, gift ownership, email-gated blocks, the visual Calendar studio, validated draft/publish, and authorized private photo/gallery access. Gift email, in-app daily reminders and compatible browser Web Push are implemented; test email and notifications on your own devices before sharing. A complete deployment walkthrough is available in the [setup guide](https://daydropcal.com/setup). Use a separate resource group, HTTPS domain, and storage account. The eventual private deployment uses one warm app replica and a lightweight in-process reminder service, not a separate scheduled job or Table Storage.
 
 ### Reserve a family hostname before email is ready
 

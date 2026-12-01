@@ -20,7 +20,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     {
         var current = await blobs.Read<SeasonPublication>("content", publicationKey, ct);
         if (current is null) return null;
-        SeasonValidator.Validate(current.Value.Season);
+        SeasonValidator.Validate(current.Value.Season, allowEmptyDays: true);
         if (current.Value.Season.Year != options.Year || current.Value.Gifts is null)
             throw new InvalidDataException("Invalid published season.");
         return new(current.Value, current.ETag.ToString(), current.ETag);
@@ -133,7 +133,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private async Task ValidatePublication(SeasonPublication content, CancellationToken ct)
     {
         await ValidateDraft(content, ct);
-        try { SeasonValidator.Validate(content.Season); }
+        try { SeasonValidator.Validate(content.Season, allowEmptyDays: true); }
         catch (InvalidDataException ex) { throw new CalendarRuleException(ex.Message); }
         var assigned = new HashSet<string>();
         var photos = new HashSet<string>();
@@ -177,7 +177,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             {
                 // Freeze a live door just before midnight as well, avoiding publish/open races.
                 var date = Availability.LocalDate(time.GetUtcNow().AddMinutes(2), TimeZoneInfo.FindSystemTimeZoneById(account.TimeZone));
-                result[account.Id] = Enumerable.Range(1, 24).Where(day => new DateOnly(options.Year, 12, day) <= date).ToArray();
+                result[account.Id] = Enumerable.Range(1, 24).Where(day => new DateOnly(options.Year, 12, day) <= date && calendar.Days[new DateOnly(options.Year, 12, day)].Blocks.Count > 0).ToArray();
             }
         }
         return result;

@@ -158,6 +158,9 @@ if (isDemo)
 {
     app.MapDemo(publicOrigin);
     app.MapFallbackToFile("/demo", "index.html");
+    app.MapFallbackToFile("/setup", "index.html");
+    app.MapFallbackToFile("/create-calendar", "index.html");
+    app.MapFallbackToFile("/content-types", "index.html");
 }
 else
 {

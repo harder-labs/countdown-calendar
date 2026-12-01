@@ -21,7 +21,7 @@ public sealed class ReminderWorker(PrivateAccounts accounts, PrivateCalendars ca
             await calendars.RetryOpenedEmails(account, ct);
             var now = TimeZoneInfo.ConvertTime(account.IsTest && account.TestNow is { } simulated ? simulated : time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(account.TimeZone));
             if (now.Year != options.Year || now.Month != 12 || now.Day > 24 || now.Hour is < 8 or >= 12 || !(account.ReminderEmail || account.ReminderPush)) continue;
-            if (await calendars.Day(account, options.Year, now.Day, ct) is null) continue;
+            if (await calendars.Day(account, options.Year, now.Day, ct) is not { Definition.Blocks.Count: > 0 }) continue;
             var path = $"/years/{options.Year}/days/{now.Day}";
             var identity = $"{account.Id}/{account.ProgressVersion}/{now:yyyy-MM-dd}";
             if (account.ReminderEmail)

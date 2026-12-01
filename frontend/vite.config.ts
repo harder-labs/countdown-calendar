@@ -13,7 +13,7 @@ export default defineConfig({
         { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
       ]
     },
-    includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+    includeAssets: ['apple-touch-icon.png'],
     injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'] }
   })],
   server: { proxy: { '/api': 'http://localhost:5080', '/healthz': 'http://localhost:5080' } },

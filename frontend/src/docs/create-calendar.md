@@ -1,0 +1,62 @@
+# Create your first calendar
+
+Once your private DayDropCal instance is running, you can build a different 24-door calendar for every person. You do not need to finish December before inviting anyone.
+
+## 1. Sign in as the organizer
+
+Open the `/admin/login` page on your own calendar's hostname. Enter the administrator email specified during [instance setup](/setup). Open the email link and confirm sign-in. This is a separate administrator session; recipients use the normal home page.
+
+## 2. Add a recipient
+
+In **Recipients & test calendars**, choose **Create a recipient**.
+
+- **Display name:** the name they will see on their calendar.
+- **Email address:** the address where they receive sign-in links and email surprises.
+- **Time Zone:** choose a city where they live, such as `America/Chicago` or `Europe/Berlin`. Doors open at midnight in that time zone.
+- **Create a practice calendar:** enable this for a fictional test recipient only. You can simulate any date and reset their progress. The practice date and time is entered in UTC (for example, 18:00 UTC is noon in Chicago during December).
+
+![Create a fictional recipient in the studio](/guide-assets/admin-recipient.webp)
+
+After creating the recipient, review the settings in their card. **Allow this person to sign in** controls access. **Send email surprises automatically** means an Email surprise item is sent as soon as the recipient opens its door or finishes the challenge that unlocks it. Turn it off if you'd prefer them to press **Send this email** themselves. It does not control daily reminders or the separate **Email my gift** button.
+
+![Recipient settings with the automatic email explanation](/guide-assets/admin-settings.webp)
+
+## 3. Add the first surprises
+
+Open **Calendar studio**, select a recipient, and click **Create 24-day calendar**. Pick a numbered day and choose a **Content type**, then **Add item**. Add as many as you need (up to 40 per door). For example:
+
+1. Message: “Remember our snowy walk?”
+2. Trivia question: “What did we build that day?”
+3. Photo: upload the memory. On the photo, set **Show after** to the trivia question.
+
+Items appear in the displayed order. **When the door opens** means a normal visible item; selecting an earlier challenge or email means the item stays hidden until that challenge is completed or that email is sent. Multiple items can depend on the same challenge. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
+
+![The calendar studio with fictional content](/guide-assets/admin-studio.webp)
+
+See [all ten content types, settings and examples](/content-types).
+
+## 4. Preview, save, and publish
+
+- **Save draft** stores your edits privately. Recipients still see the last published version.
+- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Nothing is actually emailed and no real progress is recorded.
+- **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
+
+![Preview a fictional door, including the photo unlocked after trivia](/guide-assets/admin-preview.webp)
+
+**Start small!** You can publish just days 1 and 2 and fill the rest as December progresses. All 24 doors appear on the recipient's calendar immediately; future locked doors look the same whether you have written them or not. New drafts or edits to future doors do not send a notification or expose the future content. Remember to publish each batch before those doors open. Published content for already available live doors is read-only; opened practice doors are read-only until you reset practice progress. If an empty door's date passes, it will gently ask the recipient to check back; you can still add and publish its first content.
+
+![All 24 doors appear, with future days locked](/guide-assets/calendar-grid.webp)
+
+## 5. Invite family and test the experience
+
+Share your private calendar's home-page URL with each recipient. They request a passwordless sign-in link with their own email address and confirm it. The app does not automatically invite people when you create their accounts. They can revisit opened doors and use Settings to install the calendar and opt into reminders.
+
+- On iPhone or iPad, open the site in Safari and use Share → Add to Home Screen. Open the installed app and sign in if prompted.
+- On Android, open the site in Chrome and use Install app or Add to Home screen when offered.
+- Test notifications and email on your own device before inviting everyone. For a practice calendar, set the simulated time, open the published door as that recipient, then reset practice progress when needed.
+
+## 6. Keep a backup and update safely
+
+Download a draft backup from Calendar studio for a private JSON export. This includes content and gift assignments, not the photo bytes; back up the private media and state storage separately. Never commit the export or real photos to GitHub. Use **Restore draft backup (.json)** only with the matching storage account; restoring changes the draft only until you publish. You can use the recipient card to disable sign-in or sign a person out everywhere.
+
+[Explore the fictional live demo](/demo) · [Content types and recipes](/content-types)

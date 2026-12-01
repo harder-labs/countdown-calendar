@@ -11,6 +11,7 @@ import './styles.css'
 const router = createRouter({ history: createWebHistory(), routes: [
   { path: '/', component: CalendarView },
   { path: '/demo', component: CalendarView },
+  ...(['setup', 'create-calendar', 'content-types'] as const).map(guide => ({ path: '/' + guide, component: () => import('./views/GuideView.vue'), props: { guide } })),
   { path: '/years/:year', component: CalendarView },
   { path: '/years/:year/days/:day', component: DayView },
   { path: '/settings', component: SettingsView },

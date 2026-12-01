@@ -1,4 +1,9 @@
+<script setup lang="ts">
+import PublicNav from "../components/PublicNav.vue"
+import DemoAnimation from "../components/DemoAnimation.vue"
+</script>
 <template>
+  <PublicNav />
   <section class="brochure-hero">
     <div class="brochure-copy">
       <p class="eyebrow">Open source · Made for families</p>
@@ -10,21 +15,28 @@
       </div>
       <p class="brochure-note">No sign-up needed to explore the fictional demo.</p>
     </div>
-    <div class="brochure-illustration" aria-hidden="true">
-      <div class="brochure-paper">
-        <p class="eyebrow">A small surprise awaits</p>
-        <span class="brochure-day">05</span>
-        <span class="brochure-star">✦</span>
-        <p>Make today<br/>a little brighter.</p>
-      </div>
-      <div class="brochure-mini">✳<small>04</small></div>
-      <div class="brochure-mini brochure-mini-last">◇<small>06</small></div>
+    <div class="brochure-illustration">
+      <img src="/wooden-advent-calendar.webp" alt="A traditional wooden German-style Advent house with twenty-four little decorated doors" width="900" height="900"/>
     </div>
   </section>
   <section class="brochure-features" aria-label="What you can make">
     <article><span aria-hidden="true">✦</span><h2>Make it personal</h2><p>Mix notes, photos, quizzes, polls, riddles and gift surprises in any order.</p></article>
     <article><span aria-hidden="true">◇</span><h2>Share it privately</h2><p>Invite family members and unlock surprises on the right day in their own time zone.</p></article>
     <article><span aria-hidden="true">✳</span><h2>Take it with you</h2><p>Install it on iPhone, iPad or Android. Revisit opened doors throughout the season.</p></article>
+  </section>
+  <section class="brochure-showcase">
+    <p class="eyebrow">See it in action</p>
+    <h2>A calendar that feels like opening a gift.</h2>
+    <p>Each day brings a little surprise: photos, memories, questions, gifts and more. Explore the first twelve days in the public demo.</p>
+    <DemoAnimation still="/guide-assets/calendar-tour.webp" animation="/guide-assets/calendar-tour.gif" alt="Fictional calendar walkthrough: opening a door, browsing a slideshow and answering a poll" caption="A quick look at the recipient experience." />
+    <h2>Make every door your own.</h2>
+    <p>The private Calendar studio lets you build, preview and publish personalized surprises. Start with just a few days and add more over time.</p>
+    <DemoAnimation still="/guide-assets/admin-tour.webp" animation="/guide-assets/admin-tour.gif" alt="Fictional admin walkthrough: creating a recipient and building a door with a question and gated photo" caption="A quick look at authoring in the studio." />
+    <div class="guide-cards">
+      <RouterLink to="/setup"><strong>Set up an instance →</strong><span>Hosting, storage, your domain and email.</span></RouterLink>
+      <RouterLink to="/create-calendar"><strong>Create a calendar →</strong><span>Add recipients, build and publish doors.</span></RouterLink>
+      <RouterLink to="/content-types"><strong>Explore content types →</strong><span>Ten ways to surprise someone, with examples.</span></RouterLink>
+    </div>
   </section>
   <section class="brochure-about">
     <p class="eyebrow">Built to be shared</p>

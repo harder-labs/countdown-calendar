@@ -137,6 +137,7 @@ public static class PrivateEndpoints
             if (!calendars.Available(account, year, day)) return Results.Problem("This door is not available.", statusCode: 423);
             var definition = await calendars.Day(account, year, day, context.RequestAborted);
             if (definition is null) return Results.NotFound();
+            if (definition.Definition.Blocks.Count == 0) return Results.Problem("Your surprise is not quite ready. Please check back soon.", statusCode: 423);
             return await action(definition);
         }
 

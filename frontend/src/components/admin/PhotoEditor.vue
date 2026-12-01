@@ -37,7 +37,8 @@ async function upload(event: Event) {
   <div class="photo-editor">
     <img v-if="photo.mediaId" :src="'/api/admin/media/' + photo.mediaId" :alt="photo.alt || 'Uploaded photo preview'" class="admin-photo" loading="lazy" />
     <label class="input-label">{{ busy ? 'Uploading…' : 'Choose or replace photo' }}<input type="file" accept="image/*" :disabled="props.disabled || busy" @change="upload"/></label>
-    <label class="input-label">Alt text<input v-model="photo.alt" maxlength="300" placeholder="Describe the photo" :disabled="props.disabled"/></label>
+    <label class="input-label">Photo description<input v-model="photo.alt" maxlength="300" placeholder="Describe the photo for someone who cannot see it" :disabled="props.disabled"/></label>
+    <p class="muted small">A short description helps people using screen readers.</p>
     <label class="input-label">Caption (optional)<input v-model="photo.caption" maxlength="1000" :disabled="props.disabled"/></label>
     <p v-if="error" role="alert">{{ error }}</p>
   </div>
