@@ -11,17 +11,17 @@ public sealed class PrivateMedia(BlobDocuments blobs)
 
     public async Task<string> Upload(HttpRequest request, CancellationToken ct)
     {
-        if (!AllowedContentType(request.ContentType)) throw new ArgumentException("Choose a JPEG, PNG or WebP photo.");
-        if (request.ContentLength is <= 0 or > MaxUploadBytes) throw new ArgumentException("Photo must be at most 5 MB.");
+        if (!AllowedContentType(request.ContentType)) throw new CalendarRuleException("Choose a JPEG, PNG or WebP photo.");
+        if (request.ContentLength is <= 0 or > MaxUploadBytes) throw new CalendarRuleException("Photo must be at most 5 MB.");
         using var stream = new MemoryStream();
         var buffer = new byte[81920];
         for (int read; (read = await request.Body.ReadAsync(buffer, ct)) > 0;)
         {
-            if (stream.Length + read > MaxUploadBytes) throw new ArgumentException("Photo must be at most 5 MB.");
+            if (stream.Length + read > MaxUploadBytes) throw new CalendarRuleException("Photo must be at most 5 MB.");
             stream.Write(buffer, 0, read);
         }
         var bytes = stream.ToArray();
-        if (bytes.Length > MaxUploadBytes || !MatchesImage(bytes, request.ContentType!)) throw new ArgumentException("Photo format does not match the uploaded file.");
+        if (bytes.Length > MaxUploadBytes || !MatchesImage(bytes, request.ContentType!)) throw new CalendarRuleException("Photo format does not match the uploaded file.");
         var id = Guid.NewGuid().ToString("N");
         await blobs.Container("media").GetBlobClient(id).UploadAsync(BinaryData.FromBytes(bytes), new BlobUploadOptions
         {

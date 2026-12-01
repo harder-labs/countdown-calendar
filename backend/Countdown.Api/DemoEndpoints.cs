@@ -39,15 +39,9 @@ public static class DemoEndpoints
         app.MapPost("/api/years/{year:int}/days/{day:int}/challenges/{id}/attempts", (int year, int day, string id, AttemptRequest request, HttpContext ctx) => WithDay(year, day, ctx, (definition, progress) =>
         {
             if (progress.FirstOpenedAt is null) return Results.Problem("Open the door before answering.", statusCode: 409);
-            try
-            {
-                var result = DayRules.Attempt(definition, progress, id, request);
-                SimulateEmailDispatch(definition, progress);
-                return Results.Ok(new { result.Outcome, result.AttemptsRemaining, day = Project(day, definition, progress) });
-            }
-            catch (KeyNotFoundException) { return Results.NotFound(); }
-            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
-            catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
+            var result = DayRules.Attempt(definition, progress, id, request);
+            SimulateEmailDispatch(definition, progress);
+            return Results.Ok(new { result.Outcome, result.AttemptsRemaining, day = Project(day, definition, progress) });
         }));
         app.MapPost("/api/demo/reset", (EmptyRequest? _, HttpContext ctx) =>
         {
@@ -91,7 +85,13 @@ public static class DemoEndpoints
                 var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                 var progress = new Dictionary<int, DayProgress>();
                 cache.Set(token, progress, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24) });
-                if (!cache.TryGetValue(token, out _)) return null;
+                if (!cache.TryGetValue(token, out _))
+                {
+                    // Demo progress is disposable. Prefer admitting new visitors when the cache is full.
+                    if (cache is MemoryCache memory) memory.Compact(0.1);
+                    cache.Set(token, progress, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24) });
+                    if (!cache.TryGetValue(token, out _)) return null;
+                }
                 context.Response.Cookies.Append(cookie, token, new CookieOptions { HttpOnly = true, Secure = publicOrigin is not null || context.Request.IsHttps, SameSite = SameSiteMode.Strict, MaxAge = TimeSpan.FromHours(24), IsEssential = true });
                 return progress;
             }

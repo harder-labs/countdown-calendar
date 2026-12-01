@@ -10,13 +10,15 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
       - name: Keep private inputs out of version control
@@ -24,9 +26,27 @@ jobs:
           test -z "$(git ls-files implementation-plan.md private .local)"
           git check-ignore implementation-plan.md
       - run: npm ci --prefix frontend
+      - run: npm audit --prefix frontend --audit-level=moderate
       - run: npm run validate-content --prefix frontend
       - run: npm run build --prefix frontend
-      - run: dotnet build backend/Countdown.slnx -c Release
+      - run: dotnet restore backend/Countdown.slnx --locked-mode
+      - name: Check NuGet security advisories
+        run: |
+          dotnet list backend/Countdown.slnx package --vulnerable --include-transitive --format json --no-restore > /tmp/countdown-nuget-audit.json
+          python3 - <<'PY'
+          import json
+          report = json.load(open('/tmp/countdown-nuget-audit.json'))
+          def vulnerable(value):
+              if isinstance(value, dict):
+                  return bool(value.get('vulnerabilities')) or any(vulnerable(child) for child in value.values())
+              if isinstance(value, list):
+                  return any(vulnerable(child) for child in value)
+              return False
+          if vulnerable(report):
+              print(json.dumps(report, indent=2))
+              raise SystemExit('NuGet vulnerabilities detected')
+          PY
+      - run: dotnet build backend/Countdown.slnx -c Release --no-restore
       - name: Unit and private Blob integration tests
         run: |
           docker run -d --name countdown-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
@@ -51,3 +71,4 @@ jobs:
           docker run -d --name countdown-demo -p 127.0.0.1:8080:8080 -e Calendar__Mode=Demo countdown-calendar:ci
           trap 'docker rm -f countdown-demo' EXIT
           python3 scripts/smoke-test.py http://127.0.0.1:8080
+          bash scripts/scan-image.sh countdown-calendar:ci

@@ -18,6 +18,7 @@ const base = `/api/years/${year}`
 const date = day => `${year}-12-${String(day).padStart(2, '0')}`
 const url = (origin, endpoint) => new URL(endpoint, origin).href
 const log = message => console.log(message)
+const mailKey = message => JSON.stringify([message.email, message.subject, message.text, message.sentAt])
 
 async function api(context, origin, endpoint, { method = 'GET', data, expected = 200, contentType = 'application/json' } = {}) {
   const response = await context.request.fetch(url(origin, endpoint), {
@@ -455,8 +456,8 @@ async function testStudio(admin, page, approvedRevision) {
   const start=await api(admin,preview,'/api/admin/season/draft')
   assert.equal(start.revision,approvedRevision,'Another administrator edited the draft during testing.')
   const email='e2e-studio@example.test', displayName='QA Studio'
-  const studioMailCount=async()=> (await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===email && m.subject==='Studio gated email').length
-  const previousMail=await studioMailCount()
+  const studioMessages=async()=> (await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===email && m.subject==='Studio gated email')
+  const previousMail=new Set((await studioMessages()).map(mailKey))
   const accounts=await api(admin,preview,'/api/admin/recipients')
   let recipient=accounts.find(a=>a.email===email)
   const hasCalendar=recipient && start.content.season.calendars.some(c=>c.recipientId===recipient.id)
@@ -551,7 +552,7 @@ async function testStudio(admin, page, approvedRevision) {
   await page.getByRole('button',{name:'Preview mailbox'}).click()
   await page.getByRole('heading',{name:'Fictional preview mailbox'}).waitFor()
   await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
-  assert.equal(await studioMailCount(),previousMail+1,'Exactly one new captured studio email')
+  assert.equal((await studioMessages()).filter(message=>!previousMail.has(mailKey(message))).length,1,'Exactly one new captured studio email')
   log('Admin browser: create recipient, author, copy days, reorder, gate, resize/upload photo, preview, publish, recipient reveal and frozen day passed.')
 }
 
@@ -597,13 +598,13 @@ async function testPrivate() {
   }
   const mail=await api(admin,preview,'/api/admin/preview-mail')
   for(const recipient of recipients) {
-    const messages=mail.filter(m=>m.email===recipient.email)
-    const old=mailBefore.filter(m=>m.email===recipient.email)
+    const old=new Set(mailBefore.filter(m=>m.email===recipient.email).map(mailKey))
+    const messages=mail.filter(m=>m.email===recipient.email&&!old.has(mailKey(m)))
     for(const expected of recipient.expectedMessages) {
       const matches=m=>m.subject===expected.subject && m.text.includes(expected.includes)
-      assert.equal(messages.filter(matches).length-old.filter(matches).length,1,`${recipient.label} delivery deduplication: ${expected.subject}`)
+      assert.equal(messages.filter(matches).length,1,`${recipient.label} delivery deduplication: ${expected.subject}`)
     }
-    assert.equal(messages.length-old.length,recipient.expectedMessages.length,`${recipient.label} exact email count`)
+    assert.equal(messages.length,recipient.expectedMessages.length,`${recipient.label} exact email count`)
     log(`${recipient.label}: ${recipient.expectedMessages.length} new captured messages, delivered exactly once.`)
     const progress=await api(admin,preview,`/api/admin/recipients/${recipient.id}/progress`)
     assert.equal(progress.days.filter(d=>d.opened).length,requestedDays.length)

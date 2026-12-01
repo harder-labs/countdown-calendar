@@ -1,3 +1,4 @@
+using Countdown.Core;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
@@ -185,10 +186,10 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
 
     public async Task<Account> Create(CreateRecipient input, CancellationToken ct)
     {
-        var emailAddress = NormalizeEmail(input.Email) ?? throw new ArgumentException("Enter a valid email.");
-        if (options.PreviewMode && !emailAddress.EndsWith(".test", StringComparison.Ordinal)) throw new ArgumentException("Use a fictional .test email in this preview.");
+        var emailAddress = NormalizeEmail(input.Email) ?? throw new CalendarRuleException("Enter a valid email.");
+        if (options.PreviewMode && !emailAddress.EndsWith(".test", StringComparison.Ordinal)) throw new CalendarRuleException("Use a fictional .test email in this preview.");
         ValidateProfile(input.DisplayName, input.TimeZone);
-        if (!input.IsTest && input.TestNow is not null) throw new ArgumentException("Only a test calendar can have a simulated clock.");
+        if (!input.IsTest && input.TestNow is not null) throw new CalendarRuleException("Only a test calendar can have a simulated clock.");
         // The index claims a random ID for this email. If a write is interrupted, a later retry can finish it.
         var id = await blobs.Change<AccountIndex, string>("state", EmailKey(emailAddress), current =>
         {
@@ -198,7 +199,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         }, ct);
         var account = new Account { Id = id, Email = emailAddress, DisplayName = input.DisplayName!.Trim(), Role = Recipient,
             TimeZone = input.TimeZone!, IsTest = input.IsTest, TestNow = input.TestNow?.ToUniversalTime() };
-        if (!await blobs.Write("state", Key(id), account, ct: ct)) throw new InvalidOperationException("A recipient already uses that email.");
+        if (!await blobs.Write("state", Key(id), account, ct: ct)) throw new CalendarRuleException("A recipient already uses that email.", 409);
         return account;
     }
 
@@ -208,7 +209,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         return await ChangeRecipient(id, current =>
         {
             if (!current.IsTest && current.TimeZone != input.TimeZone && time.GetUtcNow() >= new DateTimeOffset(options.Year, 12, 1, 0, 0, 0, TimeSpan.Zero).AddDays(-1))
-                throw new InvalidOperationException("A live recipient's time zone is frozen during the season.");
+                throw new CalendarRuleException("A live recipient's time zone is frozen during the season.", 409);
             current.DisplayName = input.DisplayName!.Trim();
             current.TimeZone = input.TimeZone!;
             current.Active = input.Active;
@@ -218,12 +219,12 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     }
     public Task<Account?> SetClock(string id, SetTestClock input, CancellationToken ct) => ChangeRecipient(id, current =>
     {
-        if (!current.IsTest) throw new InvalidOperationException("Only test calendars have a simulated clock.");
+        if (!current.IsTest) throw new CalendarRuleException("Only test calendars have a simulated clock.", 409);
         current.TestNow = input.TestNow?.ToUniversalTime();
     }, ct);
     public Task<Account?> ResetTest(string id, CancellationToken ct) => ChangeRecipient(id, current =>
     {
-        if (!current.IsTest) throw new InvalidOperationException("Only test calendars can be reset.");
+        if (!current.IsTest) throw new CalendarRuleException("Only test calendars can be reset.", 409);
         current.ProgressVersion = checked(current.ProgressVersion + 1);
     }, ct);
     public Task<Account?> Revoke(string id, CancellationToken ct) => ChangeRecipient(id, current =>
@@ -253,7 +254,7 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     private static void ValidateProfile(string? name, string? zone)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || zone is null || zone.Length > 100 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
-            throw new ArgumentException("A display name and valid IANA time zone are required.");
+            throw new CalendarRuleException("A display name and valid IANA time zone are required.");
     }
 
     private static string SafeReturnPath(string? path, string role, int year)

@@ -17,7 +17,7 @@ public static class PrivateEndpoints
         var options = app.Services.GetRequiredService<PrivateOptions>();
         var content = app.Services.GetRequiredService<PrivateContent>();
         var media = app.Services.GetRequiredService<PrivateMedia>();
-        var blobs = app.Services.GetRequiredService<BlobDocuments>();
+        var mailbox = app.Services.GetService<PreviewMailboxSender>();
         var push = app.Services.GetRequiredService<CalendarPush>();
         var pushSettings = app.Services.GetRequiredService<PushSettings>();
 
@@ -71,8 +71,8 @@ public static class PrivateEndpoints
         });
         recipient.MapPost("/push/subscribe", async (PushInput input, HttpContext c) =>
         {
-            try { await push.Subscribe(Current(c), accounts.SessionHash(c)!, input, c.RequestAborted); return Results.NoContent(); }
-            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
+            await push.Subscribe(Current(c), accounts.SessionHash(c)!, input, c.RequestAborted);
+            return Results.NoContent();
         });
         recipient.MapPost("/push/unsubscribe", async (PushInput input, HttpContext c) =>
         {
@@ -101,10 +101,8 @@ public static class PrivateEndpoints
         admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin", preview = options.PreviewMode }));
         admin.MapGet("/preview-mail", async (HttpContext c) =>
         {
-            if (!options.PreviewMode) return Results.NotFound();
-            var keys = await blobs.Keys("state", "preview-mail/", c.RequestAborted);
-            var messages = await Task.WhenAll(keys.Select(async key => (await blobs.Read<PreviewMail>("state", key, c.RequestAborted))?.Value));
-            return Results.Ok(messages.OfType<PreviewMail>().OrderByDescending(m => m.SentAt));
+            if (mailbox is null) return Results.NotFound();
+            return Results.Ok(await mailbox.ReadRecent(c.RequestAborted));
         });
         admin.MapGet("/recipients", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok((await accounts.List(c.RequestAborted))
             .Where(a => a.Role == PrivateAccounts.Recipient).Select(AdminProfile).ToArray())));
@@ -123,13 +121,13 @@ public static class PrivateEndpoints
                 ? Results.Ok(await calendars.AdminProgress(account, c.RequestAborted)) : Results.NotFound());
         admin.MapGet("/season/draft", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Draft(c.RequestAborted))));
         admin.MapPut("/season/draft", async (SaveDraftRequest input, HttpContext c) =>
-            await Author(async () => Results.Ok(await content.Save(input, c.RequestAborted))));
+            Results.Ok(await content.Save(input, c.RequestAborted)));
         admin.MapPost("/season/publish", async (PublishDraftRequest input, HttpContext c) =>
-            await Author(async () => Results.Ok(await content.Publish(input, c.RequestAborted))));
+            Results.Ok(await content.Publish(input, c.RequestAborted)));
         admin.MapPost("/season/preview", async (PreviewRequest input, HttpContext c) =>
-            await Author(async () => await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound()));
+            await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound());
         admin.MapPost("/media", (Func<HttpContext, Task<IResult>>)(async c =>
-            await Author(async () => Results.Ok(new { mediaId = await media.Upload(c.Request, c.RequestAborted) }))));
+            Results.Ok(new { mediaId = await media.Upload(c.Request, c.RequestAborted) })));
         admin.MapGet("/media/{id}", async (string id, HttpContext c) => PhotoResult(await media.Read(id, c.RequestAborted)));
 
         async Task<IResult> WithDay(int year, int day, HttpContext context, Func<PrivateDayContext, Task<IResult>> action)
@@ -139,29 +137,15 @@ public static class PrivateEndpoints
             if (!calendars.Available(account, year, day)) return Results.Problem("This door is not available.", statusCode: 423);
             var definition = await calendars.Day(account, year, day, context.RequestAborted);
             if (definition is null) return Results.NotFound();
-            try { return await action(definition); }
-            catch (KeyNotFoundException) { return Results.NotFound(); }
-            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
-            catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
+            return await action(definition);
         }
 
         static object AdminProfile(Account a) => new { a.Id, a.Email, a.DisplayName, a.TimeZone, a.Active, a.IsTest, a.TestNow, a.AutomaticEmail, a.ProgressVersion };
         static IResult PhotoResult(StoredPhoto? photo) => photo is null ? Results.NotFound() : Results.File(photo.Bytes, photo.ContentType);
-        static async Task<IResult> Author(Func<Task<IResult>> action)
-        {
-            try { return await action(); }
-            catch (InvalidDataException ex) { return Results.Problem(ex.Message, statusCode: 400); }
-            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
-        }
         static async Task<IResult> Change(Func<Task<Account?>> action)
         {
-            try
-            {
-                var result = await action();
-                return result is null ? Results.NotFound() : Results.Ok(AdminProfile(result));
-            }
-            catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
-            catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
+            var result = await action();
+            return result is null ? Results.NotFound() : Results.Ok(AdminProfile(result));
         }
     }
 }

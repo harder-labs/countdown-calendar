@@ -4,30 +4,31 @@ on:
     tags: ['v*']
 permissions:
   contents: read
-  packages: write
 jobs:
   verify:
-    permissions:
-      contents: read
     uses: ./.github/workflows/ci.yml
   image:
     needs: verify
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        id: build
-        with:
-          context: .
-          push: true
-          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: Record immutable image reference
+          persist-credentials: false
+      - name: Build and scan the release image
         run: |
-          printf 'Released image: `ghcr.io/%s@%s`\n' '${{ github.repository }}' '${{ steps.build.outputs.digest }}' >> "$GITHUB_STEP_SUMMARY"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$image" .
+          bash scripts/scan-image.sh "$image"
+      - name: Push the scanned image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$image"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          printf 'Released image: `%s`\n' "$digest" >> "$GITHUB_STEP_SUMMARY"

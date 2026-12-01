@@ -79,7 +79,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
     {
         var result = await blobs.Change<DayProgress, AttemptResult>("state", day.ProgressKey, current =>
         {
-            if (current?.FirstOpenedAt is null) throw new InvalidOperationException("Open the door before answering.");
+            if (current?.FirstOpenedAt is null) throw new CalendarRuleException("Open the door before answering.", 409);
             var attempt = DayRules.Attempt(day.Definition, current, id, request);
             return (current, attempt);
         }, ct);
@@ -91,7 +91,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
     {
         var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value ?? new();
         if (progress.FirstOpenedAt is null || !day.Definition.Blocks.OfType<EmailDefinition>().Any(e => e.Id == id && DayRules.IsVisible(e, progress)))
-            throw new KeyNotFoundException();
+            throw new CalendarRuleException("This surprise is not available.", 404);
         await DispatchEligible(day, id, ct);
         return await ReadDay(day, ct);
     }
@@ -101,7 +101,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value ?? new();
         var gift = day.Definition.Blocks.OfType<GiftDefinition>().SingleOrDefault(g => g.Id == id && DayRules.IsVisible(g, progress));
         var code = gift is null ? null : PrivateContent.BoundGift(day.Gifts, day.Account.Id, day.Year, day.Day, gift);
-        if (progress.FirstOpenedAt is null || gift is null || code is null) throw new KeyNotFoundException();
+        if (progress.FirstOpenedAt is null || gift is null || code is null) throw new CalendarRuleException("This surprise is not available.", 404);
         var deliveryId = DeliveryCoordinator.Id("gift", day.ProgressKey + "/" + id);
         var state = await deliveries.Run(deliveryId, token => sender.Send(day.Account.Email, "Your Countdown Calendar gift",
             $"{gift.Brand} — {gift.Amount}\n\n{gift.Message}\n\nYour gift: {code}", deliveryId, token), ct);

@@ -78,6 +78,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'Calendar__Mode', value: 'Demo' }
             { name: 'Calendar__PublicOrigin', value: empty(publicOrigin) ? 'https://${name}.${environment.properties.defaultDomain}' : publicOrigin }
+            { name: 'Calendar__TrustAzureIngress', value: 'true' }
           ]
           probes: [
             {

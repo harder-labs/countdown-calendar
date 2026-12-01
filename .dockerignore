@@ -14,9 +14,11 @@
 !backend/Countdown.Api/
 !backend/Countdown.Api/**/*.cs
 !backend/Countdown.Api/**/*.csproj
+!backend/Countdown.Api/packages.lock.json
 !backend/Countdown.Core/
 !backend/Countdown.Core/**/*.cs
 !backend/Countdown.Core/**/*.csproj
+!backend/Countdown.Core/packages.lock.json
 !content/
 !content/examples/
 !content/examples/demo-season.json

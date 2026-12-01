@@ -4,7 +4,7 @@ using Countdown.Core;
 
 namespace Countdown.Api.Private;
 
-public sealed record PublishedSnapshot(SeasonPublication Content, string Revision, ETag? ETag);
+public sealed record PublishedSnapshot(SeasonPublication Content, string Revision, ETag ETag);
 public sealed record DraftSnapshot(SeasonPublication Content, string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record SaveDraftRequest(SeasonPublication Content, string? Revision);
 public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
@@ -16,22 +16,14 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private readonly string draftKey = $"{options.Year}/draft.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    // The old operator-uploaded format remains readable. New publications atomically include gifts and definitions.
     public async Task<PublishedSnapshot?> Published(CancellationToken ct)
     {
         var current = await blobs.Read<SeasonPublication>("content", publicationKey, ct);
-        if (current is not null)
-        {
-            SeasonValidator.Validate(current.Value.Season);
-            if (current.Value.Season.Year != options.Year || current.Value.Gifts is null) throw new InvalidDataException("Invalid published season.");
-            return new(current.Value, current.ETag.ToString(), current.ETag);
-        }
-        var legacy = await blobs.Read<Season>("content", $"{options.Year}/published.json", ct);
-        if (legacy is null) return null;
-        SeasonValidator.Validate(legacy.Value);
-        if (legacy.Value.Year != options.Year) throw new InvalidDataException("Invalid published season year.");
-        var gifts = await blobs.Read<Dictionary<string, GiftAssignment>>("content", $"{options.Year}/gifts.json", ct);
-        return new(new(legacy.Value, gifts?.Value ?? new()), "legacy:" + legacy.ETag + ":" + gifts?.ETag, null);
+        if (current is null) return null;
+        SeasonValidator.Validate(current.Value.Season);
+        if (current.Value.Season.Year != options.Year || current.Value.Gifts is null)
+            throw new InvalidDataException("Invalid published season.");
+        return new(current.Value, current.ETag.ToString(), current.ETag);
     }
 
     public async Task<DraftSnapshot> Draft(CancellationToken ct)
@@ -73,7 +65,8 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         if (input.Day is < 1 or > 24) return null;
         var calendar = draft.Content.Season.Calendars.SingleOrDefault(c => c.RecipientId == input.RecipientId);
         if (calendar is null || !calendar.Days.TryGetValue(new DateOnly(options.Year, 12, input.Day), out var day)) return null;
-        SeasonValidator.ValidateDay(day);
+        try { SeasonValidator.ValidateDay(day); }
+        catch (InvalidDataException ex) { throw new CalendarRuleException(ex.Message); }
         var progress = new DayProgress { FirstOpenedAt = time.GetUtcNow() };
         foreach (var block in day.Blocks)
         {
@@ -96,23 +89,23 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     {
         if (content is null || content.Season is null || content.Gifts is null || content.Season.Year != options.Year
             || content.Season.SchemaVersion != 1 || content.Season.Calendars is null || content.Season.Calendars.Count > 100
-            || content.Gifts.Count > 10000) throw new InvalidDataException("Invalid draft season.");
+            || content.Gifts.Count > 10000) throw new CalendarRuleException("Invalid draft season.");
         var known = (await accounts.List(ct)).Where(a => a.Role == PrivateAccounts.Recipient).Select(a => a.Id).ToHashSet();
         var seen = new HashSet<string>();
         foreach (var calendar in content.Season.Calendars)
         {
             if (calendar is null || !known.Contains(calendar.RecipientId) || !seen.Add(calendar.RecipientId) || calendar.Days is null || calendar.Days.Count != 24)
-                throw new InvalidDataException("Draft calendars must belong to distinct known recipients and contain 24 days.");
+                throw new CalendarRuleException("Draft calendars must belong to distinct known recipients and contain 24 days.");
             for (var day = 1; day <= 24; day++)
             {
                 if (!calendar.Days.TryGetValue(new DateOnly(options.Year, 12, day), out var definition)
                     || definition?.Blocks is null || definition.Blocks.Count > 40 || definition.Blocks.Any(b => b is null))
-                    throw new InvalidDataException("Invalid draft day or block count.");
+                    throw new CalendarRuleException("Invalid draft day or block count.");
                 var ids = new HashSet<string>();
                 foreach (var block in definition.Blocks)
                 {
                     if (string.IsNullOrWhiteSpace(block.Id) || block.Id.Length > 64 || !block.Id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') || !ids.Add(block.Id))
-                        throw new InvalidDataException("Each draft block needs a unique valid ID.");
+                        throw new CalendarRuleException("Each draft block needs a unique valid ID.");
                     var fieldsPresent = block switch
                     {
                         MessageDefinition m => m.Text is not null,
@@ -127,7 +120,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
                         GalleryDefinition g => g.Photos is not null && g.Photos.Count <= 10 && g.Photos.All(ValidDraftPhoto),
                         _ => false
                     };
-                    if (!fieldsPresent) throw new InvalidDataException("A draft block is missing editable fields.");
+                    if (!fieldsPresent) throw new CalendarRuleException("A draft block is missing editable fields.");
                 }
             }
         }
@@ -140,7 +133,8 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private async Task ValidatePublication(SeasonPublication content, CancellationToken ct)
     {
         await ValidateDraft(content, ct);
-        SeasonValidator.Validate(content.Season);
+        try { SeasonValidator.Validate(content.Season); }
+        catch (InvalidDataException ex) { throw new CalendarRuleException(ex.Message); }
         var assigned = new HashSet<string>();
         var photos = new HashSet<string>();
         foreach (var calendar in content.Season.Calendars)
@@ -151,14 +145,14 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             {
                 var code = BoundGift(content.Gifts, calendar.RecipientId, options.Year, date.Day, gift);
                 if (string.IsNullOrWhiteSpace(code) || code.Length > 1000)
-                    throw new InvalidDataException($"A gift on December {date.Day} requires a matching private code.");
+                    throw new CalendarRuleException($"A gift on December {date.Day} requires a matching private code.");
                 assigned.Add(gift.GiftRef);
             }
             foreach (var photo in DayRules.GetPhotos(block)) photos.Add(photo.MediaId);
         }
-        if (content.Gifts.Keys.Any(key => !assigned.Contains(key))) throw new InvalidDataException("Remove orphaned gift assignments before publishing.");
+        if (content.Gifts.Keys.Any(key => !assigned.Contains(key))) throw new CalendarRuleException("Remove orphaned gift assignments before publishing.");
         foreach (var id in photos)
-            if (!await media.Exists(id, ct)) throw new InvalidDataException("A referenced photo has not been uploaded.");
+            if (!await media.Exists(id, ct)) throw new CalendarRuleException("A referenced photo has not been uploaded.");
     }
 
     private async Task<Dictionary<string, int[]>> FrozenDays(PublishedSnapshot? previous, CancellationToken ct)
@@ -198,10 +192,10 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             var before = oldCalendar.Days[date];
             var after = next.Season.Calendars.SingleOrDefault(c => c.RecipientId == oldCalendar.RecipientId)?.Days.GetValueOrDefault(date);
             if (after is null || JsonSerializer.Serialize(before, Json) != JsonSerializer.Serialize(after, Json))
-                throw new InvalidDataException($"December {day} is frozen because it is available or has progress.");
+                throw new CalendarRuleException($"December {day} is frozen because it is available or has progress.");
             foreach (var gift in before.Blocks.OfType<GiftDefinition>())
                 if (previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(gift.GiftRef))
-                    throw new InvalidDataException($"A frozen gift on December {day} cannot be changed.");
+                    throw new CalendarRuleException($"A frozen gift on December {day} cannot be changed.");
         }
     }
 }

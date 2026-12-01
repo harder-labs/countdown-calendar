@@ -41,7 +41,7 @@ public static class DayRules
     public static void MarkEmailSent(DayDefinition day, DayProgress progress, string id)
     {
         if (progress.FirstOpenedAt is null || !day.Blocks.OfType<EmailDefinition>().Any(email => email.Id == id && IsVisible(email, progress)))
-            throw new InvalidOperationException("Email is not available to send.");
+            throw new CalendarRuleException("Email is not available to send.", 409);
         progress.SentEmailBlocks.Add(id);
     }
 
@@ -81,19 +81,19 @@ public static class DayRules
     public static AttemptResult Attempt(DayDefinition day, DayProgress progress, string id, AttemptRequest request)
     {
         var block = day.Blocks.FirstOrDefault(b => b.Id == id && IsVisible(b, progress));
-        if (block is not (ChallengeDefinition or PollDefinition)) throw new KeyNotFoundException();
-        if (request.RequestId == Guid.Empty) throw new ArgumentException("A request ID is required.");
+        if (block is not (ChallengeDefinition or PollDefinition)) throw new CalendarRuleException("This challenge is not available.", 404);
+        if (request.RequestId == Guid.Empty) throw new CalendarRuleException("A request ID is required.");
         var max = block is ChallengeDefinition challenge ? challenge.MaxAttempts : 1;
         progress.Challenges.TryGetValue(id, out var state);
         if (state?.Outcomes.TryGetValue(request.RequestId, out var previous) == true) return new(previous, max - state.Outcomes.Count);
         if (state?.Completed == true) return new("completed", max - state.Outcomes.Count);
-        if (state?.Outcomes.Count >= max) throw new InvalidOperationException("No attempts remain.");
+        if (state?.Outcomes.Count >= max) throw new CalendarRuleException("No attempts remain.", 409);
         var correct = block switch
         {
             TriviaDefinition t when request.TextAnswer is null && t.Choices.Any(c => c.Id == request.ChoiceId) => request.ChoiceId == t.CorrectChoiceId,
             PollDefinition p when request.TextAnswer is null && p.Choices.Any(c => c.Id == request.ChoiceId) => true,
             RiddleDefinition r when request.ChoiceId is null && request.TextAnswer is { Length: > 0 and <= 256 } answer && !string.IsNullOrWhiteSpace(answer) => r.AcceptedAnswers.Any(a => RiddleAnswers.Match(a, answer)),
-            _ => throw new ArgumentException("Choose a valid answer.")
+            _ => throw new CalendarRuleException("Choose a valid answer.")
         };
         state ??= new ChallengeProgress();
         var outcome = correct ? "correct" : "incorrect";

@@ -6,7 +6,7 @@ An open-source, installable Advent-style countdown calendar for sharing little s
 
 ## Try the demo locally
 
-The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 5, 2026. Doors 1–5 can be opened; the later doors remain locked. Try day 3 for a poll and riddle, day 4 for a simulated email-gated reveal (no real email is sent), and day 5 for trivia and a non-redeemable sample gift. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero.
+The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 5, 2026. Doors 1–5 can be opened; the later doors remain locked. Try day 3 for a poll and riddle, day 4 for a simulated email-gated reveal (no real email is sent), and day 5 for trivia and a non-redeemable sample gift. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero. Older demo sessions may also be evicted when the demo reaches capacity.
 
 ### Docker (one command)
 
@@ -103,7 +103,7 @@ The browser receives only the blocks it is allowed to see. Earlier challenge com
 
 ## Hosting and private data
 
-The intended hosting is Azure Container Apps with a public demo and a separately configured private family instance. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), or `PrivateTest` (local-only Development, Azurite and a captured test mailbox). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
+The intended hosting is Azure Container Apps with a public demo hostname and a separately configured private family hostname; the admin studio is available at `/admin` on the family hostname. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), or `PrivateTest` (local-only Development, Azurite and a captured test mailbox). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
 
 Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. Private mode uses role-scoped email magic links and one private Blob account for content and state; the lightweight reminder worker sends email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
 

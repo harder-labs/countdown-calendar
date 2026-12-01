@@ -49,7 +49,11 @@ public static class PrivateConfiguration
         services.AddSingleton<CalendarPush>();
         if (config.GetValue<bool>("Notifications:Enabled")) services.AddHostedService<ReminderWorker>();
         if (test) services.AddSingleton<IEmailSender, TestMailboxSender>();
-        else if (preview) services.AddSingleton<IEmailSender, PreviewMailboxSender>();
+        else if (preview)
+        {
+            services.AddSingleton<PreviewMailboxSender>();
+            services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<PreviewMailboxSender>());
+        }
         else services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>
         {
             client.BaseAddress = new Uri("https://api.resend.com/");

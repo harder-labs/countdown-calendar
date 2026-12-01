@@ -57,7 +57,7 @@ public sealed class CalendarTests
         Assert.Equal(new AttemptResult("incorrect", 4), DayRules.Attempt(day, progress, "trivia", request));
         Assert.Equal(new AttemptResult("incorrect", 4), DayRules.Attempt(day, progress, "trivia", request));
         Assert.DoesNotContain(DayRules.Project(day, progress, Gift), b => b.Type == "gift");
-        Assert.Throws<ArgumentException>(() => DayRules.Attempt(day, progress, "trivia", new(Guid.NewGuid(), "invalid", null)));
+        Assert.Throws<CalendarRuleException>(() => DayRules.Attempt(day, progress, "trivia", new(Guid.NewGuid(), "invalid", null)));
         Assert.Single(progress.Challenges["trivia"].Outcomes);
     }
 
@@ -77,7 +77,7 @@ public sealed class CalendarTests
     public void PollUnlocksRiddleWhichUnlocksMessage()
     {
         var day = Day(3); var progress = new DayProgress();
-        Assert.Throws<KeyNotFoundException>(() => DayRules.Attempt(day, progress, "riddle", new(Guid.NewGuid(), null, "snow")));
+        Assert.Throws<CalendarRuleException>(() => DayRules.Attempt(day, progress, "riddle", new(Guid.NewGuid(), null, "snow")));
         Assert.DoesNotContain(DayRules.Project(day, progress, Gift), b => b.Type == "riddle");
         DayRules.Attempt(day, progress, "winter-choice", new(Guid.NewGuid(), "cocoa", null));
         Assert.Equal("cocoa", DayRules.Project(day, progress, Gift).Single(b => b.Type == "poll").SelectedChoice);
@@ -105,7 +105,7 @@ public sealed class CalendarTests
     {
         var day = Day(4); var progress = new DayProgress();
         Assert.Empty(DayRules.EligibleEmails(day, progress));
-        Assert.Throws<InvalidOperationException>(() => DayRules.MarkEmailSent(day, progress, "demo-email"));
+        Assert.Throws<CalendarRuleException>(() => DayRules.MarkEmailSent(day, progress, "demo-email"));
         progress.FirstOpenedAt = DateTimeOffset.UtcNow;
         Assert.Single(DayRules.EligibleEmails(day, progress));
         var before = DayRules.Project(day, progress, Gift);
@@ -142,7 +142,7 @@ public sealed class CalendarTests
     {
         var day = Day(5); var progress = new DayProgress();
         for (int i = 0; i < 5; i++) DayRules.Attempt(day, progress, "trivia", new(Guid.NewGuid(), "four", null));
-        Assert.Throws<InvalidOperationException>(() => DayRules.Attempt(day, progress, "trivia", new(Guid.NewGuid(), "six", null)));
+        Assert.Throws<CalendarRuleException>(() => DayRules.Attempt(day, progress, "trivia", new(Guid.NewGuid(), "six", null)));
         Assert.Equal(0, DayRules.Project(day, progress, Gift).Single(b => b.Id == "trivia").AttemptsRemaining);
     }
 

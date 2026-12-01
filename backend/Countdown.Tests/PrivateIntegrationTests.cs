@@ -81,14 +81,14 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(png, await adminPhoto.Content.ReadAsByteArrayAsync(ct));
             var season = new Season(1, 2026, [MakeCalendar(aId, "Alice", mediaId), MakeCalendar(bId, "Bob")]);
             SeasonValidator.Validate(season);
-            Assert.True(await blobs.Write("content", "2026/published.json", season, ct: ct));
-            Assert.False(await blobs.Write("content", "2026/published.json", season, ct: ct));
             var gifts = new Dictionary<string, GiftAssignment>
             {
                 ["gift-" + aId] = new(aId, new DateOnly(2026, 12, 3), "gift", "ALICE-FICTIONAL"),
                 ["gift-" + bId] = new(bId, new DateOnly(2026, 12, 3), "gift", "BOB-FICTIONAL")
             };
-            Assert.True(await blobs.Write("content", "2026/gifts.json", gifts, ct: ct));
+            var publication = new SeasonPublication(season, gifts);
+            Assert.True(await blobs.Write("content", "2026/publication.json", publication, ct: ct));
+            Assert.False(await blobs.Write("content", "2026/publication.json", publication, ct: ct));
 
             var alice = factory.CreateClient(); var bob = factory.CreateClient();
             await RequestLink(alice, "alice@example.test", "recipient", "/years/2026/days/3");
@@ -219,6 +219,28 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await Post(bob, "/api/auth/exchange", new { token = expired, purpose = "recipient" })).StatusCode);
             clock.Now = clock.Now.AddHours(25);
             Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+
+            // Exercise the bounded per-recipient subscription storage without contacting a push provider.
+            var pushAccount = new Account { Id = Guid.NewGuid().ToString("N"), Email = "push@example.test", DisplayName = "Push fixture", Role = PrivateAccounts.Recipient,
+                Sessions = [new LoginSession("fixture-session", clock.Now.AddDays(1), PrivateAccounts.Recipient)] };
+            var push = new CalendarPush(blobs, new PushSettings("fixture", "fixture", "mailto:fixture@example.test"),
+                factory.Services.GetRequiredService<DeliveryCoordinator>(), clock);
+            PushInput Device(int number) => new($"https://fcm.googleapis.com/fcm/send/fictional-{number}", new string('A', 87), new string('A', 22));
+            for (int i = 0; i < 10; i++) await push.Subscribe(pushAccount, "fixture-session", Device(i), ct);
+            var capError = await Assert.ThrowsAsync<CalendarRuleException>(() => push.Subscribe(pushAccount, "fixture-session", Device(10), ct));
+            Assert.Equal(409, capError.StatusCode);
+            await push.Unsubscribe(pushAccount, "fixture-session", Device(0).Endpoint, ct);
+            await push.Subscribe(pushAccount, "fixture-session", Device(10), ct);
+            Assert.Equal(10, (await blobs.Read<PushDevices>("state", $"subscriptions/{pushAccount.Id}/devices.json", ct))!.Value.Devices.Count);
+
+            // The preview mailbox must continue working after its old 500-record listing limit.
+            var mailboxSender = new PreviewMailboxSender(blobs, TimeProvider.System);
+            for (int i = 0; i < 505; i++)
+                await blobs.Write("state", $"preview-mail/fixture-{i:D3}.json", new PreviewMail("fixture@example.test", $"Fixture {i}", "Fictional", null, DateTimeOffset.UtcNow), ct: ct);
+            Assert.Equal(300, (await mailboxSender.ReadRecent(ct)).Count);
+            Assert.Equal(300, (await blobs.Keys("state", "preview-mail/", ct)).Count);
+            var futureMailbox = new PreviewMailboxSender(blobs, new TestClock { Now = DateTimeOffset.UtcNow.AddDays(8) });
+            Assert.Empty(await futureMailbox.ReadRecent(ct));
         }
         finally { Directory.Delete(mailbox, true); }
     }
