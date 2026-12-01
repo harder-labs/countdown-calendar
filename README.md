@@ -52,6 +52,18 @@ With the built demo running at port 8080:
 python3 scripts/smoke-test.py http://localhost:8080
 ```
 
+### Live browser integration tests
+
+The Playwright runner exercises the public fictional demo and an authenticated fictional Preview deployment. It creates two QA-only test recipients and 24 distinct door combinations for each, covering automatic and manual email, ordered and independent gates, wrong answers, hints, exhausted attempts, rich text, images, galleries, gifts, repeated sends, persistence, simulated dates, and browser connection recovery. It never uses a real family calendar.
+
+Install Chromium with `npm exec --prefix frontend -- playwright install chromium`, or set `COUNTDOWN_CHROME_PATH` to an installed Chrome binary. Set `COUNTDOWN_DEMO_URL` to the demo origin. To run the private matrix as well, set `COUNTDOWN_PREVIEW_URL`, `COUNTDOWN_ADMIN_LINK_FILE` (a private file containing a fresh fictional administrator sign-in link), `COUNTDOWN_ADMIN_STATE` (a private path for captured test browser sessions), and `COUNTDOWN_PUBLISHED_SNAPSHOT` (a private local snapshot of the current published season JSON). Keep these files in an ignored directory such as `.local/`. The runner refuses to publish if the current draft differs from that snapshot. It preserves other recipients and resets its own QA calendars on repeat runs.
+
+```sh
+npm run test:e2e --prefix frontend
+```
+
+Set `COUNTDOWN_REUSE_QA=1` to rerun already-published QA fixtures without re-authoring them. `COUNTDOWN_TEST_DAYS=3,7,15` selects a subset of the private matrix. The default runs all 24 doors on both test calendars. Set `COUNTDOWN_STUDIO=1` to also create and publish a QA-only calendar through the visual editor, or add `COUNTDOWN_STUDIO_ONLY=1` to run just that authoring scenario. For additional browser engines, install them with Playwright and set `COUNTDOWN_BROWSER=webkit` or `firefox`.
+
 ### Private mode integration tests
 
 CI starts a disposable Azurite Blob emulator and runs the private HTTP integration suite, including simultaneous magic-link exchange, role and recipient isolation, test clocks/reset, conditional progress updates, email gating and restart/revocation. To run it locally:

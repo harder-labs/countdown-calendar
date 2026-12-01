@@ -1,0 +1,607 @@
+// Run against a fictional Preview deployment only. No real recipient content or credentials belong here.
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { chromium, webkit, firefox, devices } from 'playwright'
+
+const demo = process.env.COUNTDOWN_DEMO_URL
+const preview = process.env.COUNTDOWN_PREVIEW_URL
+const linkFile = process.env.COUNTDOWN_ADMIN_LINK_FILE
+const stateFile = process.env.COUNTDOWN_ADMIN_STATE
+const publishedFile = process.env.COUNTDOWN_PUBLISHED_SNAPSHOT
+const browserType = { chromium, webkit, firefox }[process.env.COUNTDOWN_BROWSER || 'chromium']
+assert.ok(demo || preview, 'Set COUNTDOWN_DEMO_URL or COUNTDOWN_PREVIEW_URL.')
+assert.ok(browserType, 'COUNTDOWN_BROWSER must be chromium, webkit or firefox.')
+const browser = await browserType.launch(process.env.COUNTDOWN_CHROME_PATH
+  ? { executablePath: process.env.COUNTDOWN_CHROME_PATH } : {})
+const year = 2026
+const base = `/api/years/${year}`
+const date = day => `${year}-12-${String(day).padStart(2, '0')}`
+const url = (origin, endpoint) => new URL(endpoint, origin).href
+const log = message => console.log(message)
+
+async function api(context, origin, endpoint, { method = 'GET', data, expected = 200, contentType = 'application/json' } = {}) {
+  const response = await context.request.fetch(url(origin, endpoint), {
+    method, ...(data === undefined ? {} : { data, headers: { Origin: origin, 'X-Countdown-Request': '1', 'Content-Type': contentType } })
+  })
+  assert.equal(response.status(), expected, `${method} ${endpoint}: expected ${expected}, got ${response.status()}`)
+  if (endpoint.startsWith('/api/')) assert.equal(response.headers()['cache-control'], 'no-store')
+  return response.headers()['content-type']?.startsWith('application/json') ? response.json() : response.body()
+}
+const post = (context, origin, endpoint, data, expected = 200) => api(context, origin, endpoint, { method: 'POST', data, expected })
+function normalize(value) {
+  if (Array.isArray(value)) return value.map(normalize)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null).map(([k, v]) => [k, normalize(v)]))
+  return value
+}
+function track(page) {
+  page.on('pageerror', error => { throw new Error(`Browser exception: ${error.message}`) })
+}
+async function confirm(page, link, target) {
+  await page.goto(link)
+  await page.getByRole('button', { name: 'Sign in to Countdown Calendar' }).click()
+  await page.waitForURL(target)
+}
+async function blockIds(page, expected, label) {
+  try {
+    await page.waitForFunction(ids => JSON.stringify([...document.querySelectorAll('article[id^="block-"]')].map(x => x.id.slice(6))) === JSON.stringify(ids), expected, { timeout: 15000 })
+  } catch {
+    const actual = await page.locator('article[id^="block-"]').evaluateAll(nodes => nodes.map(x => x.id.slice(6)))
+    const alerts = await page.getByRole('alert').allTextContents()
+    throw new Error(`${label}: expected blocks ${expected}, got ${actual}; alerts ${alerts.join(' | ')}`)
+  }
+  assert.equal(await page.getByRole('alert').count(), 0, label)
+}
+
+async function testDemo() {
+  if (!demo) return
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  track(page)
+  await page.goto(demo)
+  await page.getByRole('link', { name: 'December 1, available' }).waitFor()
+  assert.equal(await page.locator('.door.locked').count(), 19)
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+  await page.reload()
+  for (const day of [2, 1, 4, 3, 5]) {
+    await page.getByRole('link', { name: `December ${day}, available` }).click()
+    await page.locator('article[id^="block-"]').first().waitFor()
+    if (day === 3) {
+      await page.locator('#block-winter-choice').getByRole('radio').first().check()
+      await page.locator('#block-winter-choice').getByRole('button', { name: 'Submit answer' }).click()
+      await page.locator('#block-riddle').getByRole('textbox').fill('Snowflkae!')
+      await page.locator('#block-riddle').getByRole('button', { name: 'Submit answer' }).click()
+      await page.locator('#block-surprise').waitFor()
+    } else if (day === 4) await page.locator('#block-after-email').waitFor()
+    else if (day === 5) {
+      await page.locator('#block-trivia').getByRole('radio', { name: 'Four' }).check()
+      await page.locator('#block-trivia').getByRole('button', { name: 'Submit answer' }).click()
+      await page.getByText('4 attempts left', { exact: true }).waitFor()
+      await page.locator('#block-trivia').getByRole('radio', { name: 'Six' }).check()
+      await page.locator('#block-trivia').getByRole('button', { name: 'Submit answer' }).click()
+      await page.locator('#block-gift').getByText('DEMO-NOT-REDEEMABLE').waitFor()
+    }
+    assert.equal(await page.getByRole('alert').count(), 0, `Demo day ${day}`)
+    await page.getByRole('link', { name: 'All doors' }).click()
+    await page.getByRole('link', { name: `December ${day}, opened` }).waitFor()
+  }
+  await page.getByRole('link', { name: 'Settings and installation' }).click()
+  await page.getByRole('button', { name: 'Reset demo progress' }).click()
+  await page.getByText('Demo progress cleared.').waitFor()
+  await page.getByRole('link', { name: '← Calendar', exact: true }).click()
+  await page.getByText('0 of 24 doors opened').waitFor()
+  if (browserType === chromium) {
+    await context.setOffline(true)
+    await page.getByRole('link',{name:'December 2, available'}).click()
+    await page.getByRole('alert').waitFor()
+    assert.match(await page.getByRole('alert').innerText(), /You’re offline\. Reconnect to open doors or save answers\./)
+    await context.setOffline(false)
+    await page.getByRole('button',{name:'Try again'}).click()
+    await page.getByText('Make a cup of cocoa and share a favorite winter memory.').waitFor()
+    log('Offline browser: clear offline feedback, then successful manual retry after reconnecting.')
+  }
+  await context.close()
+  log('Public demo: all five available doors, 19 locked, poll/riddle, email, gift, reset and service worker passed.')
+}
+
+
+async function testDemoRetries() {
+  if(!demo || browserType !== chromium) return
+  const context=await browser.newContext({serviceWorkers:'block'})
+  const page=await context.newPage()
+  let opens=0
+  await page.route('**/api/years/2026/days/2/open',route=>{
+    opens++
+    if(opens===1) return route.abort('connectionreset')
+    if(opens===2) return route.fulfill({status:503,body:'Temporary error'})
+    return route.continue()
+  })
+  await page.goto(url(demo,'/years/2026/days/2'))
+  await page.getByText('Make a cup of cocoa and share a favorite winter memory.').waitFor()
+  assert.equal(opens,3)
+  await page.goto(url(demo,'/years/2026/days/5'))
+  const attempts=[]
+  await page.route('**/api/years/2026/days/5/challenges/trivia/attempts',async route=>{
+    attempts.push(route.request().postDataJSON())
+    if(attempts.length===1) {
+      // Submit a real answer from our isolated test session, but lose its response in the browser.
+      const result=await route.fetch()
+      assert.equal(result.status(),200)
+      await route.abort('connectionreset')
+    } else await route.continue()
+  })
+  await page.locator('#block-trivia').getByRole('radio',{name:'Four'}).check()
+  await page.locator('#block-trivia').getByRole('button',{name:'Submit answer'}).click()
+  await page.getByText('4 attempts left',{exact:true}).waitFor()
+  assert.equal(attempts.length,2)
+  assert.equal(attempts[0].requestId,attempts[1].requestId)
+  await page.locator('#block-trivia').getByRole('radio',{name:'Six'}).check()
+  await page.locator('#block-trivia').getByRole('button',{name:'Submit answer'}).click()
+  await page.locator('#block-gift').waitFor()
+  assert.notEqual(attempts[2].requestId,attempts[0].requestId)
+  await context.close()
+  log('Connection recovery: door retries after reset/503; a lost answer response preserves the request ID and deducts only one attempt.')
+}
+
+function fixture(recipient, mediaIds, gifts, label) {
+  const days = {}
+  const choices = [{ id: 'yes', label: 'Correct choice' }, { id: 'no', label: 'Wrong choice' }]
+  for (let day = 1; day <= 24; day++) {
+    const mark = `${label} December ${day}`
+    const b = (type, id, requires, fields) => ({ type, id, requires, ...fields })
+    const message = (id = 'note', requires = null) => b('message', id, requires, { text: `${mark} — ${id}` })
+    const rich = (id = 'rich', requires = null) => b('message', id, requires, { text: '**Fictional bold** and *italic*', format: 'markdown' })
+    const reveal = (id, requires) => b('reveal', id, requires, { text: `${mark} — revealed ${id}` })
+    const poll = (id, requires = null) => b('poll', id, requires, { prompt: `Choose one: ${id}`, choices })
+    const trivia = (id, requires = null, maxAttempts = 3) => b('trivia', id, requires, { prompt: `Trivia: ${id}`, choices, correctChoiceId: 'yes', maxAttempts, hints: [{ afterAttempts: 1, text: 'Choose the correct choice.' }] })
+    const riddle = (id, requires = null, maxAttempts = 3) => b('riddle', id, requires, { prompt: `Riddle: ${id}`, acceptedAnswers: ['snowflake'], maxAttempts, hints: [{ afterAttempts: 1, text: 'Think of snow.' }] })
+    const email = (id, requires = null) => b('email', id, requires, { subject: `${mark} ${id}`, text: `Fictional email ${id}` })
+    const link = (id, requires = null) => b('link', id, requires, { label: `Fictional link ${id}`, url: 'https://example.test/' })
+    const photo = (i, id) => ({ mediaId: mediaIds[i], alt: `${mark} ${id}`, caption: `Caption ${id}` })
+    const image = (id, requires = null) => b('image', id, requires, { photo: photo(0, id) })
+    const gallery = (id, requires = null) => b('gallery', id, requires, { photos: [photo(0, id+'-a'), photo(1, id+'-b')] })
+    const gift = (id, requires = null) => {
+      const ref = `qa-${recipient.id.slice(0,12)}-${day}-${id}`
+      gifts[ref] = { recipientId: recipient.id, date: date(day), blockId: id, code: `FICTIONAL-${label}-${day}-${id}` }
+      return b('gift', id, requires, { brand: 'Fictional shop', amount: 'One imaginary gift', message: `Sample ${id}`, giftRef: ref })
+    }
+    const patterns = [
+      () => [message()],
+      () => [rich(), link('link'), image('photo'), gallery('gallery')],
+      () => [poll('poll'), riddle('riddle','poll'), gift('gift','riddle'), reveal('reveal','riddle')],
+      () => [trivia('trivia'), email('mail','trivia'), reveal('reveal','mail'), link('link','mail')],
+      () => [email('mail'), trivia('trivia','mail'), gallery('gallery','trivia'), gift('gift','trivia')],
+      () => [trivia('trivia'), poll('poll'), message('reward-a','trivia'), image('reward-b','poll'), email('mail','poll')],
+      () => [email('mail-a'), email('mail-b','mail-a'), poll('poll','mail-b'), reveal('reveal','poll')],
+      () => [riddle('riddle'), email('mail','riddle'), gift('gift','mail'), link('link','riddle')],
+      () => [gift('gift'), trivia('trivia'), image('photo','trivia'), message('after','trivia')],
+      () => [trivia('exhaust-trivia',null,2), gift('gift','exhaust-trivia'), message('independent')],
+      () => [riddle('exhaust-riddle',null,1), reveal('locked','exhaust-riddle'), poll('poll'), image('photo','poll')],
+      () => [image('first'), poll('poll'), email('mail','poll'), riddle('riddle','mail'), trivia('trivia','riddle'), gift('gift','trivia'), reveal('reveal','trivia')],
+      () => [email('mail-a'), email('mail-b'), message('a','mail-a'), image('b','mail-b'), poll('poll','mail-b')],
+      () => [poll('poll'), gallery('gallery','poll'), trivia('trivia','poll'), email('mail','trivia'), gift('gift','mail')],
+      () => [riddle('riddle'), gift('gift-a','riddle'), email('mail','riddle'), gift('gift-b','mail')],
+      () => [trivia('trivia'), riddle('riddle'), reveal('a','trivia'), reveal('b','riddle'), email('mail','trivia')],
+      () => [message(), email('mail'), rich('rich','mail'), image('photo','mail')],
+      () => [poll('poll'), trivia('trivia','poll'), riddle('riddle','trivia'), email('mail','riddle'), gallery('gallery','mail')],
+      () => [gift('gift-a'), image('photo'), gift('gift-b'), email('mail'), reveal('reveal','mail')],
+      () => [email('mail-a'), riddle('riddle','mail-a'), email('mail-b','riddle'), trivia('trivia','mail-b'), gift('gift','trivia')],
+      () => [poll('poll-a'), poll('poll-b'), message('a','poll-a'), email('mail','poll-b'), gallery('gallery','mail')],
+      () => [riddle('riddle'), image('photo','riddle'), gallery('gallery','riddle'), link('link','riddle'), rich('rich','riddle')],
+      () => [email('mail'), trivia('exhaust-trivia','mail',2), gift('gift','exhaust-trivia'), riddle('riddle','mail'), reveal('reveal','riddle')],
+      () => [rich(), poll('poll'), email('mail','poll'), riddle('riddle','mail'), gift('gift','riddle'), gallery('gallery','riddle'), reveal('reveal','riddle')]
+    ]
+    days[date(day)] = { blocks: patterns[day - 1]() }
+  }
+  return { recipientId: recipient.id, days }
+}
+
+async function adminContext() {
+  const context = await browser.newContext(stateFile ? { storageState: await readFile(stateFile, 'utf8').then(JSON.parse).catch(() => undefined) } : {})
+  const page = await context.newPage()
+  track(page)
+  const status = await context.request.get(url(preview,'/api/admin/me'))
+  if (status.status() !== 200) {
+    assert.ok(linkFile, 'An admin link or valid admin state file is required.')
+    await confirm(page, (await readFile(linkFile, 'utf8')).trim(), '**/admin')
+  }
+  const me = await api(context, preview, '/api/admin/me')
+  assert.equal(me.preview, true, 'Only a fictional Preview instance is supported.')
+  assert.equal(me.year, year, 'This fixture targets the 2026 preview.')
+  if (stateFile) await writeFile(stateFile, JSON.stringify(await context.storageState()), { mode: 0o600 })
+  return { context, page }
+}
+async function loginRecipient(admin, recipient) {
+  const recipientState = stateFile ? stateFile + '.' + recipient.label.toLowerCase() : undefined
+  const device = recipient.auto ? {viewport:{width:1280,height:800}}
+    : browserType === chromium ? devices['Pixel 7']
+    : browserType === webkit ? devices['iPhone 15']
+    : {viewport:{width:390,height:844}}
+  const context = await browser.newContext({
+    ...device,
+    ...(recipientState ? {storageState:await readFile(recipientState,'utf8').then(JSON.parse).catch(()=>undefined)} : {})
+  })
+  const page = await context.newPage()
+  track(page)
+  const existing = await context.request.get(url(preview,'/api/me'))
+  if (existing.status() === 200) {
+    assert.equal((await existing.json()).displayName,recipient.displayName)
+    await page.goto(url(preview,'/years/2026'))
+    await page.getByRole('heading', {name: `Welcome, ${recipient.displayName}!`}).waitFor()
+    return {context,page}
+  }
+  await page.goto(url(preview,'/login'))
+  await page.getByRole('textbox', { name: 'Email address' }).fill(recipient.email)
+  await page.getByRole('button', { name: 'Email me a sign-in link' }).click()
+  await page.getByRole('heading', {name:'Check your inbox'}).waitFor()
+  const mail = await api(admin, preview, '/api/admin/preview-mail')
+  const message = mail.find(m => m.email === recipient.email && m.subject.includes('sign-in link'))
+  assert.ok(message, `No captured magic link for ${recipient.label}`)
+  const link = message.text.split(/\s+/).find(t => t.startsWith(preview+'/auth/confirm#'))
+  assert.ok(link)
+  await confirm(page, link, '**/years/2026')
+  if(recipientState) await writeFile(recipientState,JSON.stringify(await context.storageState()),{mode:0o600})
+  await page.getByRole('heading', {name: `Welcome, ${recipient.displayName}!`}).waitFor()
+  return {context,page}
+}
+
+async function setup(admin) {
+  // Compare the actual published content before adding test accounts. Existing user drafts must not be published by this runner.
+  const before = await api(admin, preview, '/api/admin/season/draft')
+  assert.ok(publishedFile, 'A current publication snapshot is required before modifying the shared preview.')
+  assert.deepEqual(normalize(before.content), normalize(JSON.parse(await readFile(publishedFile,'utf8'))), 'Draft differs from the approved publication; stop before modifying it.')
+  const accounts = await api(admin, preview, '/api/admin/recipients')
+  const recipients = []
+  for (const auto of [true,false]) {
+    const label = auto ? 'AUTO' : 'MANUAL'
+    const email = `e2e-${label.toLowerCase()}@example.test`
+    const displayName = `QA ${label}`
+    const timeZone = auto ? 'America/Chicago' : 'Pacific/Kiritimati'
+    const testNow = auto ? '2026-12-24T18:00:00Z' : '2026-12-24T00:00:00Z'
+    let account = accounts.find(a => a.email === email)
+    if (account) {
+      assert.equal(account.isTest,true)
+      await post(admin, preview, `/api/admin/recipients/${account.id}/reset`, {})
+      await post(admin, preview, `/api/admin/recipients/${account.id}/test-clock`, {testNow})
+      account = await api(admin, preview, `/api/admin/recipients/${account.id}`, {method:'PUT', data:{displayName,timeZone,active:true,automaticEmail:auto}})
+    } else {
+      account = await post(admin,preview,'/api/admin/recipients',{email,displayName,timeZone,isTest:true,testNow})
+      account = await api(admin,preview,`/api/admin/recipients/${account.id}`,{method:'PUT',data:{displayName,timeZone,active:true,automaticEmail:auto}})
+    }
+    recipients.push({...account,auto,label})
+  }
+  const snapshot = await api(admin, preview, '/api/admin/season/draft')
+  assert.equal(snapshot.revision,before.revision,'Draft changed during test setup.')
+  if (process.env.COUNTDOWN_REUSE_QA === '1') {
+    for (const recipient of recipients) {
+      recipient.calendar = snapshot.content.season.calendars.find(c=>c.recipientId===recipient.id)
+      assert.ok(recipient.calendar, 'QA calendar must already be published.')
+    }
+    log('Reset the two published QA calendars for another independent run.')
+    return recipients
+  }
+  const content = structuredClone(snapshot.content)
+  for (const recipient of recipients) {
+    content.season.calendars = content.season.calendars.filter(c=>c.recipientId!==recipient.id)
+    for (const [key,gift] of Object.entries(content.gifts)) if (gift.recipientId===recipient.id) delete content.gifts[key]
+  }
+  // Canvas generates two valid images with different colors, so gallery loading is observable.
+  const imagePage = await admin.newPage()
+  await imagePage.goto(url(preview,'/admin'))
+  const mediaIds = []
+  for (const color of ['#c03030','#309050']) {
+    const data = await imagePage.evaluate(color=>{
+      const canvas=document.createElement('canvas'); canvas.width=80;canvas.height=60
+      const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,80,60)
+      return canvas.toDataURL('image/png').split(',')[1]
+    },color)
+    const media = await api(admin,preview,'/api/admin/media',{method:'POST',data:Buffer.from(data,'base64'),contentType:'image/png'})
+    mediaIds.push(media.mediaId)
+  }
+  await imagePage.close()
+  for (const recipient of recipients) {
+    const calendar = fixture(recipient,mediaIds,content.gifts,recipient.label)
+    recipient.calendar = calendar
+    content.season.calendars.push(calendar)
+  }
+  const draft = await api(admin,preview,'/api/admin/season/draft',{method:'PUT',data:{content,revision:snapshot.revision}})
+  const saved = await post(admin,preview,'/api/admin/season/publish',{revision:draft.revision,publishedRevision:draft.publishedRevision})
+  assert.ok(saved.publishedRevision)
+  log('Published 48 fictional test doors with 24 distinct block orders, preserving all existing calendars.')
+  return recipients
+}
+
+const gate = b => ['poll','trivia','riddle','email'].includes(b.type)
+const imageTypes = ['image','gallery']
+function projected(blocks, completed, auto) {
+  const visible = []
+  for (const block of blocks) {
+    if (block.requires && !completed.has(block.requires)) continue
+    visible.push(block)
+    if (auto && block.type === 'email') completed.add(block.id)
+  }
+  return visible
+}
+async function checkVisual(page, visible, completed, label) {
+  await blockIds(page,visible.map(b=>b.id),label)
+  for (const block of visible) {
+    const article=page.locator('#block-'+block.id)
+    if (imageTypes.includes(block.type)) {
+      const expected = block.type==='gallery' ? block.photos.length : 1
+      assert.equal(await article.getByRole('img').count(),expected,label)
+      await article.scrollIntoViewIfNeeded()
+      // Firefox can reject decode() while a newly inserted lazy image has not started its request.
+      // Assert actual rendered pixels after scrolling each image into the viewport.
+      for (let i=0;i<expected;i++) {
+        const img=article.locator('img').nth(i)
+        await img.evaluate(node=>node.scrollIntoView({block:'center'}))
+        await page.waitForFunction(({id,index})=>{
+          const image=document.querySelectorAll('#block-'+id+' img')[index]
+          return image?.complete && image.naturalWidth>0
+        },{id:block.id,index:i},{timeout:15000})
+      }
+    }
+    if (block.type==='link') assert.equal(await article.getByRole('link').getAttribute('href'),block.url)
+    if (block.type==='gift') assert.ok((await article.locator('code').textContent()).startsWith('FICTIONAL-'))
+    if (block.type==='email' && completed.has(block.id)) await article.getByRole('heading',{name:'Email sent'}).waitFor()
+  }
+}
+async function verifyDoor(recipient, session, day) {
+  const {context,page}=session
+  const blocks=recipient.calendar.days[date(day)].blocks
+  const label=`${recipient.label} day ${day}`
+  const completed=new Set(), exhausted=new Set()
+  // Start from the actual calendar navigation on every door.
+  await page.getByRole('link',{name:`December ${day}, available`}).click()
+  let visible=projected(blocks,completed,recipient.auto)
+  await checkVisual(page,visible,completed,label)
+  // Complete independent branches in reverse order, to exercise gates independently of display order.
+  for (;;) {
+    const actionable=visible.filter(b=>gate(b) && !completed.has(b.id) && !exhausted.has(b.id))
+    if (!actionable.length) break
+    const block=actionable.at(-1)
+    const article=page.locator('#block-'+block.id)
+    if (block.type==='email') {
+      await article.getByRole('button',{name:'Send this email'}).click()
+      await article.getByRole('heading',{name:'Email sent'}).waitFor()
+      completed.add(block.id)
+    } else {
+      const wrong=block.id.startsWith('exhaust') ? block.maxAttempts : block.type==='poll' ? 0 : 1
+      for (let attempt=1;attempt<=wrong;attempt++) {
+        if(block.type==='riddle') await article.getByRole('textbox').fill('incorrect')
+        else await article.getByRole('radio',{name:'Wrong choice'}).check()
+        await article.getByRole('button',{name:'Submit answer'}).click()
+        const remaining=block.maxAttempts-attempt
+        if(remaining>0) await article.getByText(`${remaining} ${remaining===1?'attempt':'attempts'} left`,{exact:true}).waitFor()
+        else await article.getByText('No attempts left. Ask the calendar owner for help.').waitFor()
+        await blockIds(page,visible.map(b=>b.id),label+' wrong answer')
+        if (remaining>0) await article.getByText('Hint:',{exact:false}).waitFor()
+      }
+      if(block.id.startsWith('exhaust')) exhausted.add(block.id)
+      else {
+        if(block.type==='riddle') await article.getByRole('textbox').fill(' Snowflkae! ')
+        else await article.getByRole('radio',{name:block.type==='poll'?'Wrong choice':'Correct choice'}).check()
+        await article.getByRole('button',{name:'Submit answer'}).click()
+        await article.getByText(block.type==='poll'?'Your choice is saved!':'You got it!',{exact:false}).waitFor()
+        completed.add(block.id)
+      }
+    }
+    visible=projected(blocks,completed,recipient.auto)
+    await checkVisual(page,visible,completed,label)
+  }
+  for (const gift of visible.filter(b=>b.type==='gift')) {
+    const article=page.locator('#block-'+gift.id)
+    assert.equal(await article.getByText('Gift emailed.',{exact:true}).count(),0,label+' gift feedback belongs to its own card')
+    const button=article.getByRole('button',{name:'Email my gift'})
+    const endpoint=`${base}/days/${day}/gifts/${gift.id}/send`
+    for(let repeat=0;repeat<2;repeat++) {
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().method()==='POST'),
+        button.click()
+      ])
+      assert.equal(response.status(),200)
+      assert.equal((await response.json()).state,'sent')
+      await article.getByText('Gift emailed.',{exact:true}).waitFor()
+      await page.waitForFunction(id=>!document.querySelector('#block-'+id+' button.secondary')?.disabled,gift.id)
+    }
+    const code=await article.locator('code').textContent()
+    recipient.expectedMessages.push({subject:'Your Countdown Calendar gift',includes:code})
+  }
+  for(const email of visible.filter(b=>b.type==='email')) recipient.expectedMessages.push({subject:email.subject,includes:email.text})
+  // Confirm the actual persisted projection, rather than just rendered UI, has the expected order.
+  const persisted=await api(context,preview,`${base}/days/${day}`)
+  assert.deepEqual(persisted.blocks.map(b=>b.id),visible.map(b=>b.id),label)
+  for (const block of persisted.blocks) {
+    if (block.type==='email') assert.equal(block.emailSent,true,label)
+    if (['poll','trivia','riddle'].includes(block.type)) assert.equal(block.completed,completed.has(block.id),label)
+  }
+  // Revisit using a real navigation and, periodically, a full reload.
+  if(day%4===0) {
+    await page.reload()
+    await checkVisual(page,visible,completed,label+' reload')
+  }
+  await page.getByRole('link',{name:'All doors'}).click()
+  await page.getByRole('link',{name:`December ${day}, opened`}).waitFor()
+  log(`PASS ${label}: ${visible.length} visible blocks, ${completed.size} completed gates, ${exhausted.size} exhausted.`)
+}
+
+async function testStudio(admin, page, approvedRevision) {
+  if(process.env.COUNTDOWN_STUDIO !== '1') return
+  const start=await api(admin,preview,'/api/admin/season/draft')
+  assert.equal(start.revision,approvedRevision,'Another administrator edited the draft during testing.')
+  const email='e2e-studio@example.test', displayName='QA Studio'
+  const studioMailCount=async()=> (await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===email && m.subject==='Studio gated email').length
+  const previousMail=await studioMailCount()
+  const accounts=await api(admin,preview,'/api/admin/recipients')
+  let recipient=accounts.find(a=>a.email===email)
+  const hasCalendar=recipient && start.content.season.calendars.some(c=>c.recipientId===recipient.id)
+  if(hasCalendar) {
+    assert.equal(recipient.isTest,true)
+    await post(admin,preview,`/api/admin/recipients/${recipient.id}/reset`,{})
+    await post(admin,preview,`/api/admin/recipients/${recipient.id}/test-clock`,{testNow:'2026-12-01T18:00:00Z'})
+  }
+  await page.goto(url(preview,'/admin'))
+  await page.getByRole('button',{name:'Recipients & test calendars'}).click()
+  if(!recipient) {
+    const form=page.locator('article').filter({has:page.getByRole('heading',{name:'Create a recipient',exact:true})})
+    await form.getByLabel('Display name',{exact:true}).fill(displayName)
+    await form.getByLabel('Email address',{exact:true}).fill(email)
+    await form.getByLabel('Isolated test calendar').check()
+    await form.getByLabel('Simulated date and time (UTC)').fill('2026-12-01T18:00')
+    await form.getByRole('button',{name:'Create recipient'}).click()
+    await page.getByText('Recipient created.',{exact:true}).waitFor()
+    recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email===email)
+    assert.ok(recipient?.isTest)
+  }
+  await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+  await page.locator('.editor-panel select').first().selectOption(recipient.id)
+  const cards=page.locator('.editor-card')
+  if(!hasCalendar) await page.getByRole('button',{name:'Create 24-day calendar'}).click()
+  else {
+    // Only the runner's own studio calendar is reset and re-authored.
+    while(await cards.count()) await cards.last().locator('.editor-card-head').getByRole('button',{name:'Remove',exact:true}).click()
+  }
+  const add=async type=>{
+    await page.getByLabel('New block').selectOption(type)
+    await page.getByRole('button',{name:'Add block',exact:true}).click()
+    return cards.last()
+  }
+  const note=await add('message')
+  await note.getByLabel('Message',{exact:true}).fill('Studio-authored fictional message')
+  await note.getByLabel('Formatting').selectOption('markdown')
+  await note.getByLabel('Message',{exact:true}).fill('**Studio-authored fictional message**')
+  // Copy the first complete block to empty doors; subsequently edit the first door only.
+  await page.getByText('Copy or repeat calendar content',{exact:true}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Fill empty days from this day'}).click()
+  const riddle=await add('riddle')
+  await riddle.getByLabel('Question').fill('Studio riddle')
+  await riddle.getByLabel('Accepted answer 1').fill('snowflake')
+  await page.getByRole('button',{name:'Move block 2 up'}).click()
+  assert.ok((await cards.first().innerText()).includes('Riddle'))
+  const mail=await add('email')
+  await mail.getByLabel('Show after').selectOption({label:'riddle · 1'})
+  await mail.getByLabel('Email subject').fill('Studio gated email')
+  await mail.getByLabel('Email message').fill('Fictional test email authored in the studio')
+  const reveal=await add('reveal')
+  await reveal.getByLabel('Heading').fill('Studio gated reveal')
+  await reveal.getByLabel('Show after').selectOption({label:'email · 3'})
+  const photo=await add('image')
+  await photo.getByLabel('Show after').selectOption({label:'email · 3'})
+  const data=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=80;canvas.height=60
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#ddaa22';ctx.fillRect(0,0,80,60)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await photo.locator('input[type="file"]').setInputFiles({name:'fictional.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')})
+  await photo.locator('img').waitFor({state:'attached'})
+  await photo.scrollIntoViewIfNeeded()
+  await photo.locator('img').evaluate(img=>img.decode())
+  await photo.getByLabel('Alt text').fill('Studio fictional photo')
+  await photo.getByLabel('Caption (optional)').fill('A test caption')
+  await page.getByRole('button',{name:'Preview this door'}).click()
+  const previewPaper=page.locator('.preview-paper')
+  await previewPaper.getByText('Studio riddle').waitFor()
+  assert.equal(await previewPaper.getByText('Studio gated reveal').count(),0)
+  await page.getByLabel('Complete riddle · 1').check()
+  await page.getByLabel('Mark email 1 sent').check()
+  await page.getByRole('button',{name:'Preview this door'}).click()
+  await previewPaper.getByText('Studio gated reveal').waitFor()
+  await previewPaper.getByRole('img',{name:'Studio fictional photo'}).evaluate(img=>img.decode())
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish season'}).click()
+  await page.getByText('Season published.',{exact:true}).waitFor()
+  const session=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
+  assert.equal(await session.page.locator('.door.locked').count(),23)
+  await session.page.getByRole('link',{name:'December 1, available'}).click()
+  await session.page.getByText('Studio-authored fictional message',{exact:true}).waitFor()
+  assert.equal(await session.page.getByText('Studio gated reveal',{exact:true}).count(),0)
+  await session.page.getByRole('textbox',{name:'Your answer'}).fill('Snowflkae!')
+  await session.page.getByRole('button',{name:'Submit answer'}).click()
+  await session.page.getByText('Studio gated reveal',{exact:true}).waitFor()
+  await session.page.getByRole('img',{name:'Studio fictional photo'}).evaluate(img=>img.decode())
+  await session.context.close()
+  await page.getByRole('button',{name:'Reload',exact:true}).click()
+  await page.getByText('This door is frozen to preserve an available day or existing test progress.').waitFor()
+  await page.getByRole('button',{name:'Preview mailbox'}).click()
+  await page.getByRole('heading',{name:'Fictional preview mailbox'}).waitFor()
+  await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
+  assert.equal(await studioMailCount(),previousMail+1,'Exactly one new captured studio email')
+  log('Admin browser: create recipient, author, copy days, reorder, gate, resize/upload photo, preview, publish, recipient reveal and frozen day passed.')
+}
+
+async function testPrivate() {
+  if(!preview) return
+  const {context:admin,page:adminPage}=await adminContext()
+  const recipients=await setup(admin)
+  const approvedRevision=(await api(admin,preview,'/api/admin/season/draft')).revision
+  // Test the admin studio is usable over the deployed browser entry point.
+  await adminPage.goto(url(preview,'/admin'))
+  await adminPage.getByRole('button',{name:'Calendar studio',exact:true}).waitFor()
+  const sessions=[]
+  for(const recipient of recipients) sessions.push(await loginRecipient(admin,recipient))
+  for(let i=0;i<recipients.length;i++) {
+    const recipient=recipients[i], session=sessions[i]
+    const profile=await api(session.context,preview,'/api/me')
+    assert.equal(profile.automaticEmail,recipient.auto)
+    assert.equal(profile.localDate,date(24))
+    await api(session.context,preview,'/api/admin/me',{expected:401})
+    assert.equal(await session.page.locator('.door.available').count(),24)
+    // Date boundary through the admin's isolated test clock, then restore all doors.
+    await post(admin,preview,`/api/admin/recipients/${recipient.id}/test-clock`,{testNow:recipient.auto?'2026-12-01T05:59:00Z':'2026-11-30T09:59:00Z'})
+    await api(session.context,preview,`${base}/days/1`,{expected:423})
+    await post(admin,preview,`/api/admin/recipients/${recipient.id}/test-clock`,{testNow:recipient.testNow})
+    await session.page.reload()
+    await session.page.getByRole('link',{name:'December 1, available'}).waitFor()
+  }
+  const mailBefore=await api(admin,preview,'/api/admin/preview-mail')
+  for(const recipient of recipients) recipient.expectedMessages=[]
+  const requestedDays=process.env.COUNTDOWN_TEST_DAYS?.split(',').map(Number) || Array.from({length:24},(_,i)=>i+1)
+  // Interleave full desktop and mobile viewport tests, and retain independent browser sessions.
+  const failures=[]
+  for(const day of requestedDays) {
+    for(let i=0;i<recipients.length;i++) {
+      try { await verifyDoor(recipients[i],sessions[i],day) }
+      catch(error) {
+        failures.push(`${recipients[i].label} day ${day}: ${error.message.split('\n')[0]}`)
+        log('FAIL '+failures.at(-1))
+        await sessions[i].page.goto(preview)
+        await sessions[i].page.locator('.doors').waitFor()
+      }
+    }
+  }
+  const mail=await api(admin,preview,'/api/admin/preview-mail')
+  for(const recipient of recipients) {
+    const messages=mail.filter(m=>m.email===recipient.email)
+    const old=mailBefore.filter(m=>m.email===recipient.email)
+    for(const expected of recipient.expectedMessages) {
+      const matches=m=>m.subject===expected.subject && m.text.includes(expected.includes)
+      assert.equal(messages.filter(matches).length-old.filter(matches).length,1,`${recipient.label} delivery deduplication: ${expected.subject}`)
+    }
+    assert.equal(messages.length-old.length,recipient.expectedMessages.length,`${recipient.label} exact email count`)
+    log(`${recipient.label}: ${recipient.expectedMessages.length} new captured messages, delivered exactly once.`)
+    const progress=await api(admin,preview,`/api/admin/recipients/${recipient.id}/progress`)
+    assert.equal(progress.days.filter(d=>d.opened).length,requestedDays.length)
+  }
+  for(const session of sessions) await session.context.close()
+  assert.deepEqual(failures,[],'Private browser matrix failures')
+  await testStudio(admin,adminPage,approvedRevision)
+  await admin.close()
+}
+
+try {
+  if(process.env.COUNTDOWN_STUDIO_ONLY === '1') {
+    assert.ok(preview && process.env.COUNTDOWN_STUDIO === '1', 'Studio-only testing requires COUNTDOWN_PREVIEW_URL and COUNTDOWN_STUDIO=1.')
+    const {context,page}=await adminContext()
+    const snapshot=await api(context,preview,'/api/admin/season/draft')
+    assert.deepEqual(normalize(snapshot.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
+    await testStudio(context,page,snapshot.revision)
+    await context.close()
+  } else {
+    await testDemo()
+    await testDemoRetries()
+    await testPrivate()
+  }
+  log('All requested browser integration scenarios passed.')
+} finally {
+  await browser.close()
+}
