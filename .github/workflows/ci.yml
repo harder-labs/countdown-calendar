@@ -22,9 +22,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Keep private inputs out of version control
-        run: |
-          test -z "$(git ls-files implementation-plan.md private .local)"
-          git check-ignore implementation-plan.md
+        run: bash scripts/check-public-source.sh
       - run: npm ci --prefix frontend
       - run: npm audit --prefix frontend --audit-level=moderate
       - run: npm run validate-content --prefix frontend

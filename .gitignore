@@ -60,9 +60,27 @@ nunit-*.xml
 /implementation-plan.md
 /private/
 /.local/
+**/.local/
+*.env
 **/.env.*
 !**/.env.example
-**/appsettings.Local.json
+**/appsettings*.json
+local.settings.json
+*.har
+*.pem
+*.key
+*.pfx
+*.p12
+*.publishsettings
+*.bak
+.azure/
+.claude/
+.codex/
+.agents/
+.aws/
+.vs/
+.idea/
+/personal*/
 
 # Frontend and generated web assets
 node_modules/
