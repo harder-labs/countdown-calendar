@@ -30,7 +30,7 @@ public static class DemoEndpoints
             }
         });
         app.MapGet("/api/years/{year:int}/days/{day:int}", (int year, int day, HttpContext ctx) => WithDay(year, day, ctx, (definition, progress) => Results.Ok(Project(day, definition, progress))));
-        app.MapPost("/api/years/{year:int}/days/{day:int}/open", (int year, int day, HttpContext ctx) => WithDay(year, day, ctx, (definition, progress) =>
+        app.MapPost("/api/years/{year:int}/days/{day:int}/open", (int year, int day, EmptyRequest? _, HttpContext ctx) => WithDay(year, day, ctx, (definition, progress) =>
         {
             progress.FirstOpenedAt ??= demoNow;
             SimulateEmailDispatch(definition, progress);
@@ -49,7 +49,7 @@ public static class DemoEndpoints
             catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
             catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
         }));
-        app.MapPost("/api/demo/reset", (HttpContext ctx) =>
+        app.MapPost("/api/demo/reset", (EmptyRequest? _, HttpContext ctx) =>
         {
             var session = Session(ctx);
             if (session is not null) lock (session) session.Clear();

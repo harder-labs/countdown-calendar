@@ -79,20 +79,20 @@ public static class PrivateEndpoints
             await push.Unsubscribe(Current(c), accounts.SessionHash(c)!, input.Endpoint, c.RequestAborted);
             return Results.NoContent();
         });
-        recipient.MapPost("/push/test", async (HttpContext c) =>
+        recipient.MapPost("/push/test", async (EmptyRequest? _, HttpContext c) =>
         {
             await push.Send(Current(c), accounts.SessionHash(c), Current(c).Id + "/" + (DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 300), $"/years/{options.Year}", true, c.RequestAborted);
             return Results.Accepted();
         });
-        recipient.MapPost("/years/{year:int}/days/{day:int}/gifts/{id}/send", (int year, int day, string id, HttpContext c) =>
+        recipient.MapPost("/years/{year:int}/days/{day:int}/gifts/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.SendGift(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}", (int year, int day, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.ReadDay(d, c.RequestAborted))));
-        recipient.MapPost("/years/{year:int}/days/{day:int}/open", (int year, int day, HttpContext c) =>
+        recipient.MapPost("/years/{year:int}/days/{day:int}/open", (int year, int day, EmptyRequest? _, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.Open(d, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/challenges/{id}/attempts", (int year, int day, string id, AttemptRequest request, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
-        recipient.MapPost("/years/{year:int}/days/{day:int}/emails/{id}/send", (int year, int day, string id, HttpContext c) =>
+        recipient.MapPost("/years/{year:int}/days/{day:int}/emails/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.SendEmail(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext c) =>
             WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
@@ -114,9 +114,9 @@ public static class PrivateEndpoints
             await Change(() => accounts.Update(id, input, c.RequestAborted)));
         admin.MapPost("/recipients/{id}/test-clock", async (string id, SetTestClock input, HttpContext c) =>
             await Change(() => accounts.SetClock(id, input, c.RequestAborted)));
-        admin.MapPost("/recipients/{id}/reset", async (string id, HttpContext c) =>
+        admin.MapPost("/recipients/{id}/reset", async (string id, EmptyRequest? _, HttpContext c) =>
             await Change(() => accounts.ResetTest(id, c.RequestAborted)));
-        admin.MapPost("/recipients/{id}/revoke", async (string id, HttpContext c) =>
+        admin.MapPost("/recipients/{id}/revoke", async (string id, EmptyRequest? _, HttpContext c) =>
             await Change(() => accounts.Revoke(id, c.RequestAborted)));
         admin.MapGet("/recipients/{id}/progress", async (string id, HttpContext c) =>
             await accounts.FindRecipient(id, c.RequestAborted) is { } account

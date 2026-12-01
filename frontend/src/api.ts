@@ -22,7 +22,9 @@ export class ConnectionError extends Error {
 }
 export async function request<T>(path: string, body?: object, method = 'POST', options: { retryTransient?: boolean } = {}): Promise<T> {
   const init: RequestInit = { credentials: 'same-origin', cache: 'no-store', ...(body === undefined ? {} : {
-    method, headers: { 'Content-Type': 'application/json', 'X-Countdown-Request': '1' }, body: JSON.stringify(body)
+    method, headers: { 'Content-Type': 'application/json', 'X-Countdown-Request': '1' },
+    // A command with no parameters needs no request body.
+    body: Object.keys(body).length === 0 ? undefined : JSON.stringify(body)
   }) }
   // Reads and explicitly idempotent operations can recover from brief network outages and cold starts.
   const delays = (options.retryTransient ?? body === undefined) ? [1000, 2000, 4000] : []

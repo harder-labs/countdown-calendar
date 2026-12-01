@@ -57,6 +57,16 @@ async function testDemo() {
   const context = await browser.newContext()
   const page = await context.newPage()
   track(page)
+  const openBodies = []
+  const openStatuses = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/api\/years\/2026\/days\/\d+\/open$/.test(new URL(request.url()).pathname))
+      openBodies.push(request.postData())
+  })
+  page.on('response', response => {
+    if (response.request().method() === 'POST' && /\/api\/years\/2026\/days\/\d+\/open$/.test(new URL(response.url()).pathname))
+      openStatuses.push(response.status())
+  })
   await page.goto(demo)
   await page.getByRole('link', { name: 'December 1, available' }).waitFor()
   assert.equal(await page.locator('.door.locked').count(), 19)
@@ -84,6 +94,7 @@ async function testDemo() {
     await page.getByRole('link', { name: 'All doors' }).click()
     await page.getByRole('link', { name: `December ${day}, opened` }).waitFor()
   }
+  assert.deepEqual(openStatuses, [200, 200, 200, 200, 200], 'Every normal open should receive its POST response directly')
   await page.getByRole('link', { name: 'Settings and installation' }).click()
   await page.getByRole('button', { name: 'Reset demo progress' }).click()
   await page.getByText('Demo progress cleared.').waitFor()
@@ -99,6 +110,8 @@ async function testDemo() {
     await page.getByText('Make a cup of cocoa and share a favorite winter memory.').waitFor()
     log('Offline browser: clear offline feedback, then successful manual retry after reconnecting.')
   }
+  assert.ok(openBodies.length >= 5)
+  assert.ok(openBodies.every(body => !body), 'Door-opening commands should not send an unnecessary JSON body')
   await context.close()
   log('Public demo: all five available doors, 19 locked, poll/riddle, email, gift, reset and service worker passed.')
 }

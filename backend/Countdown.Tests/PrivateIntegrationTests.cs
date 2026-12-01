@@ -170,7 +170,7 @@ public sealed class PrivateIntegrationTests
             var delivery = (await blobs.Read<EmailDelivery>("state", deliveryKey, ct))!.Value;
             Assert.Equal(1, delivery.Attempts);
             Assert.Equal("sent", delivery.State);
-            var giftSends = await Task.WhenAll(Post(alice, day + "/gifts/gift/send", new { }), Post(alice, day + "/gifts/gift/send", new { }));
+            var giftSends = await Task.WhenAll(Post(alice, day + "/gifts/gift/send", new { }), Post(alice, day + "/gifts/gift/send", null));
             Assert.All(giftSends, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             Assert.Single(Directory.GetFiles(mailbox, "gift-*.json"));
 
@@ -191,14 +191,14 @@ public sealed class PrivateIntegrationTests
 
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-03T00:00:00Z" })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(bob, "/api/preferences/email", new { automaticEmail = false })).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Post(bob, day + "/open", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(bob, day + "/open", null)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
             var bobAttempt = await (await Post(bob, day + "/challenges/puzzle/attempts", new { requestId = Guid.NewGuid(), textAnswer = "snowflake" })).Content.ReadAsStringAsync(ct);
             Assert.DoesNotContain("Bob-after-email", bobAttempt);
-            var manualEmail = await (await Post(bob, day + "/emails/mail/send", new { })).Content.ReadAsStringAsync(ct);
+            var manualEmail = await (await Post(bob, day + "/emails/mail/send", null)).Content.ReadAsStringAsync(ct);
             Assert.Contains("Bob-after-email", manualEmail);
             Assert.DoesNotContain("ALICE-FICTIONAL", manualEmail);
-            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/reset", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/reset", null)).StatusCode);
             Assert.Equal("available", (await Json(await bob.GetAsync(day, ct))).GetProperty("state").GetString());
             Assert.Equal("opened", (await Json(await alice.GetAsync(day, ct))).GetProperty("state").GetString());
 
@@ -253,9 +253,10 @@ public sealed class PrivateIntegrationTests
         return text.Split("#token=")[1].Split('&')[0];
     }
 
-    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object body)
+    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object? body)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body is null ? new ByteArrayContent([]) : JsonContent.Create(body) };
+        if (body is null) request.Content.Headers.ContentType = new("application/json");
         request.Headers.Add("Origin", "http://localhost");
         request.Headers.Add("X-Countdown-Request", "1");
         return client.SendAsync(request, TestContext.Current.CancellationToken);
