@@ -109,8 +109,10 @@ async function testDemoRetries() {
   const context=await browser.newContext({serviceWorkers:'block'})
   const page=await context.newPage()
   let opens=0
-  await page.route('**/api/years/2026/days/2/open',route=>{
+  const openUrls=[]
+  await page.route('**/api/years/2026/days/2/open*',route=>{
     opens++
+    openUrls.push(route.request().url())
     if(opens===1) return route.abort('connectionreset')
     if(opens===2) return route.fulfill({status:503,body:'Temporary error'})
     return route.continue()
@@ -118,9 +120,20 @@ async function testDemoRetries() {
   await page.goto(url(demo,'/years/2026/days/2'))
   await page.getByText('Make a cup of cocoa and share a favorite winter memory.').waitFor()
   assert.equal(opens,3)
+  assert.notEqual(openUrls[1],openUrls[2], 'Retry must use a fresh URL')
+  let lostOpens=0
+  await page.route('**/api/years/2026/days/4/open*',async route=>{
+    lostOpens++
+    const result=await route.fetch()
+    assert.equal(result.status(),200)
+    await route.abort('connectionreset')
+  })
+  await page.goto(url(demo,'/years/2026/days/4'))
+  await page.locator('#block-after-email').waitFor()
+  assert.equal(lostOpens,1,'A successful open with a lost response should recover via the saved door')
   await page.goto(url(demo,'/years/2026/days/5'))
   const attempts=[]
-  await page.route('**/api/years/2026/days/5/challenges/trivia/attempts',async route=>{
+  await page.route('**/api/years/2026/days/5/challenges/trivia/attempts*',async route=>{
     attempts.push(route.request().postDataJSON())
     if(attempts.length===1) {
       // Submit a real answer from our isolated test session, but lose its response in the browser.
@@ -139,7 +152,7 @@ async function testDemoRetries() {
   await page.locator('#block-gift').waitFor()
   assert.notEqual(attempts[2].requestId,attempts[0].requestId)
   await context.close()
-  log('Connection recovery: door retries after reset/503; a lost answer response preserves the request ID and deducts only one attempt.')
+  log('Connection recovery: fresh retry URLs after reset/503; a lost successful open is restored from saved state; a lost answer response deducts only one attempt.')
 }
 
 function fixture(recipient, mediaIds, gifts, label) {
@@ -395,7 +408,7 @@ async function verifyDoor(recipient, session, day) {
     const endpoint=`${base}/days/${day}/gifts/${gift.id}/send`
     for(let repeat=0;repeat<2;repeat++) {
       const [response]=await Promise.all([
-        page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().method()==='POST'),
+        page.waitForResponse(r=>new URL(r.url()).pathname===endpoint&&r.request().method()==='POST'),
         button.click()
       ])
       assert.equal(response.status(),200)

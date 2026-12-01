@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, request, errorMessage, type Day, type Attempt, type AttemptResponse } from '../api'
+import { ApiError, request, openDay, errorMessage, type Day, type Attempt, type AttemptResponse } from '../api'
 import ChallengeBlock from '../components/ChallengeBlock.vue'
 const route = useRoute(); const router = useRouter(); const year = Number(route.params.year); const number = Number(route.params.day)
 const day = ref<Day>(); const error = ref(''); const busy = ref(false); const feedback = ref('')
@@ -11,7 +11,7 @@ const path = `/years/${year}/days/${number}`
 function handleError(e: unknown) { if (e instanceof ApiError && e.status === 401) { day.value = undefined; void router.replace({ path: '/login', query: { returnPath: route.path } }) } else error.value = errorMessage(e) }
 async function load() {
   busy.value = true; error.value = ''
-  try { day.value = await request<Day>(`${path}/open`, {}, 'POST', { retryTransient: true }) }
+  try { day.value = await openDay(path) }
   catch (e) { handleError(e) } finally { busy.value = false }
 }
 async function submit(id: string, answer: { choiceId?: string; textAnswer?: string }) {
