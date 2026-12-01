@@ -10,7 +10,7 @@ Visit [daydropcal.com](https://daydropcal.com) for the project introduction or [
 
 ## Try the demo locally
 
-The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 5, 2026. Doors 1–5 can be opened; the later doors remain locked. Try day 3 for a poll and riddle, day 4 for a simulated email-gated reveal (no real email is sent), and day 5 for trivia and a non-redeemable sample gift. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero. Older demo sessions may also be evicted when the demo reaches capacity.
+The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 12, 2026. Doors 1–12 can be opened; the later doors remain locked. Try day 4 for a simulated shipping email, day 5 for trivia and a non-redeemable sample gift, days 6 and 9 for photo slideshows followed by a poll or trivia, day 7 for a gated photo memory, and days 8–12 for fictional gift email, copyable codes, a hidden gift clue and a multi-step challenge. All photos are original AI-generated fictional scenes, and no actual email is sent or gift code can be redeemed. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero. Older demo sessions may also be evicted when the demo reaches capacity.
 
 ### Docker (one command)
 

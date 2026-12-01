@@ -15,6 +15,7 @@ RUN dotnet restore backend/DayDropCal.Api/DayDropCal.Api.csproj --locked-mode
 COPY backend/DayDropCal.Core/ backend/DayDropCal.Core/
 COPY backend/DayDropCal.Api/ backend/DayDropCal.Api/
 COPY content/examples/demo-season.json content/examples/
+COPY content/examples/demo-media/ content/examples/demo-media/
 COPY --from=frontend /src/frontend/dist backend/DayDropCal.Api/wwwroot
 RUN dotnet publish backend/DayDropCal.Api/DayDropCal.Api.csproj -c Release --no-restore -o /app
 

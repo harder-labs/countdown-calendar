@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../DayDropCal.Core/DayDropCal.Core.csproj" />
     <Content Include="../../content/examples/demo-season.json" Link="demo-season.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../content/examples/demo-media/*.jpg" Link="demo-media/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Azure.Identity" Version="1.21.0" />

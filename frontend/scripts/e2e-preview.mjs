@@ -53,6 +53,28 @@ async function blockIds(page, expected, label) {
   assert.equal(await page.getByRole('alert').count(), 0, label)
 }
 
+async function checkPhotos(page, blockId, count) {
+  const article = page.locator('#block-'+blockId)
+  const previous = article.getByRole('button', {name:'Previous photo'})
+  const next = article.getByRole('button', {name:'Next photo'})
+  if (count > 1) while (await previous.isEnabled()) await previous.click()
+  for (let i=0;i<count;i++) {
+    assert.equal(await article.getByRole('img').count(),1,blockId)
+    if (count > 1) await article.getByText(`Photo ${i+1} of ${count}`, {exact:true}).waitFor()
+    await article.locator('img').scrollIntoViewIfNeeded()
+    await page.waitForFunction(id => {
+      const img=document.querySelector('#block-'+id+' img')
+      return img?.complete && img.naturalWidth>0
+    },blockId,{timeout:15000})
+    if (i < count-1) await next.click()
+  }
+  if (count > 1) {
+    assert.equal(await next.isDisabled(),true)
+    await previous.click()
+    await article.getByText(`Photo ${count-1} of ${count}`,{exact:true}).waitFor()
+  }
+}
+
 async function testDemo() {
   if (!demo) return
   const context = await browser.newContext()
@@ -73,19 +95,24 @@ async function testDemo() {
   await page.getByRole('link', { name: 'Try the live demo' }).click()
   await page.waitForURL('**/demo')
   await page.getByRole('link', { name: 'December 1, available' }).waitFor()
-  assert.equal(await page.locator('.door.locked').count(), 19)
+  assert.equal(await page.locator('.door.locked').count(), 12)
+  await page.getByText(/December 12 in this fictional calendar/).waitFor()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
   await page.reload()
-  for (const day of [2, 1, 4, 3, 5]) {
+  for (const day of [2, 1, 4, 3, 5, 6, 7, 8, 9, 10, 11, 12]) {
     await page.getByRole('link', { name: `December ${day}, available` }).click()
     await page.locator('article[id^="block-"]').first().waitFor()
-    if (day === 3) {
+    if (day === 2) await checkPhotos(page,'cocoa-photo',1)
+    else if (day === 3) {
       await page.locator('#block-winter-choice').getByRole('radio').first().check()
       await page.locator('#block-winter-choice').getByRole('button', { name: 'Submit answer' }).click()
       await page.locator('#block-riddle').getByRole('textbox').fill('Snowflkae!')
       await page.locator('#block-riddle').getByRole('button', { name: 'Submit answer' }).click()
       await page.locator('#block-surprise').waitFor()
-    } else if (day === 4) await page.locator('#block-after-email').waitFor()
+    } else if (day === 4) {
+      await page.locator('#block-after-email').waitFor()
+      await page.locator('#block-demo-email').getByText(/DEMO-TRACKING-0004/).waitFor()
+    }
     else if (day === 5) {
       await page.locator('#block-trivia').getByRole('radio', { name: 'Four' }).check()
       await page.locator('#block-trivia').getByRole('button', { name: 'Submit answer' }).click()
@@ -93,12 +120,54 @@ async function testDemo() {
       await page.locator('#block-trivia').getByRole('radio', { name: 'Six' }).check()
       await page.locator('#block-trivia').getByRole('button', { name: 'Submit answer' }).click()
       await page.locator('#block-gift').getByText('DEMO-NOT-REDEEMABLE').waitFor()
+      await page.locator('#block-gift').getByRole('button',{name:'Simulate emailing my gift'}).click()
+      await page.locator('#block-gift').getByText('Demo gift email simulated. No real email was sent.').waitFor()
+    } else if (day === 6) {
+      await checkPhotos(page,'winter-gallery',3)
+      assert.equal(await page.locator('#block-winter-poll-reveal').count(),0)
+      await page.locator('#block-winter-memory-poll').getByRole('radio',{name:'Snowy forest walk'}).check()
+      await page.locator('#block-winter-memory-poll').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-winter-poll-reveal').waitFor()
+    } else if (day === 7) {
+      assert.equal(await page.locator('#block-snowman-memory').count(),0)
+      await page.locator('#block-snowman-trivia').getByRole('radio',{name:'Carrot'}).check()
+      await page.locator('#block-snowman-trivia').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-snowman-memory').waitFor()
+      await checkPhotos(page,'snowman-memory',1)
+    } else if (day === 8) {
+      assert.equal(await page.locator('#block-book-mail').count(),0)
+      await page.locator('#block-book-riddle').getByRole('textbox').fill('a book')
+      await page.locator('#block-book-riddle').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-book-mail').getByText(/DEMO-BOOK-ONLY/).waitFor()
+      await page.locator('#block-book-reveal').waitFor()
+    } else if (day === 9) {
+      await checkPhotos(page,'baking-gallery',3)
+      await page.locator('#block-baking-trivia').getByRole('radio',{name:'Ginger',exact:true}).check()
+      await page.locator('#block-baking-trivia').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-baking-reveal').waitFor()
+    } else if (day === 10) {
+      await page.locator('#block-movie-card').getByText('DEMO-MOVIE-NIGHT').waitFor()
+      await page.locator('#block-movie-card').getByRole('button',{name:'Simulate emailing my gift'}).click()
+      await page.locator('#block-movie-card').getByText('Demo gift email simulated. No real email was sent.').waitFor()
+    } else if (day === 11) {
+      assert.equal(await page.locator('#block-hidden-gift-location').count(),0)
+      await page.locator('#block-hidden-gift-riddle').getByRole('textbox').fill('bookcase')
+      await page.locator('#block-hidden-gift-riddle').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-hidden-gift-location').getByText(/blue book/).waitFor()
+    } else if (day === 12) {
+      assert.equal(await page.locator('#block-cozy-mail').count(),0)
+      await page.locator('#block-cozy-poll').getByRole('radio',{name:'A board game'}).check()
+      await page.locator('#block-cozy-poll').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-cozy-mail').getByText(/Example inbox/).waitFor()
+      await page.locator('#block-cozy-trivia').getByRole('radio',{name:'Sugar'}).check()
+      await page.locator('#block-cozy-trivia').getByRole('button',{name:'Submit answer'}).click()
+      await page.locator('#block-cozy-card').getByText('DEMO-COZY-NIGHT').waitFor()
     }
     assert.equal(await page.getByRole('alert').count(), 0, `Demo day ${day}`)
     await page.getByRole('link', { name: 'All doors' }).click()
     await page.getByRole('link', { name: `December ${day}, opened` }).waitFor()
   }
-  assert.deepEqual(openStatuses, [200, 200, 200, 200, 200], 'Every normal open should receive its POST response directly')
+  assert.deepEqual(openStatuses, Array(12).fill(200), 'Every normal open should receive its POST response directly')
   await page.getByRole('link', { name: 'Settings and installation' }).click()
   await page.getByRole('button', { name: 'Reset demo progress' }).click()
   await page.getByText('Demo progress cleared.').waitFor()
@@ -114,10 +183,10 @@ async function testDemo() {
     await page.getByText('Make a cup of cocoa and share a favorite winter memory.').waitFor()
     log('Offline browser: clear offline feedback, then successful manual retry after reconnecting.')
   }
-  assert.ok(openBodies.length >= 5)
+  assert.ok(openBodies.length >= 12)
   assert.ok(openBodies.every(body => !body), 'Door-opening commands should not send an unnecessary JSON body')
   await context.close()
-  log('Public demo: all five available doors, 19 locked, poll/riddle, email, gift, reset and service worker passed.')
+  log('Public demo: all twelve available doors, twelve locked, slideshows, gated photos, polls, riddles, tracking/gift email simulations, gift codes, reset and service worker passed.')
 }
 
 
@@ -357,18 +426,7 @@ async function checkVisual(page, visible, completed, label) {
     const article=page.locator('#block-'+block.id)
     if (imageTypes.includes(block.type)) {
       const expected = block.type==='gallery' ? block.photos.length : 1
-      assert.equal(await article.getByRole('img').count(),expected,label)
-      await article.scrollIntoViewIfNeeded()
-      // Firefox can reject decode() while a newly inserted lazy image has not started its request.
-      // Assert actual rendered pixels after scrolling each image into the viewport.
-      for (let i=0;i<expected;i++) {
-        const img=article.locator('img').nth(i)
-        await img.evaluate(node=>node.scrollIntoView({block:'center'}))
-        await page.waitForFunction(({id,index})=>{
-          const image=document.querySelectorAll('#block-'+id+' img')[index]
-          return image?.complete && image.naturalWidth>0
-        },{id:block.id,index:i},{timeout:15000})
-      }
+      await checkPhotos(page,block.id,expected)
     }
     if (block.type==='link') assert.equal(await article.getByRole('link').getAttribute('href'),block.url)
     if (block.type==='gift') assert.ok((await article.locator('code').textContent()).startsWith('FICTIONAL-'))

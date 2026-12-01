@@ -11,7 +11,15 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Welcome to a little season of wonder. Take a moment to enjoy the lights around you."
+              "text": "**Welcome to twelve days of little joys!**\n\nThis fictional calendar is filled with memories, games and pretend gifts. Open a door, explore a surprise, and come back whenever you like.\n\n*All people, memories, emails and gift codes in this demo are fictional.*",
+              "format": "markdown"
+            },
+            {
+              "type": "link",
+              "id": "about-project",
+              "requires": null,
+              "label": "See how DayDropCal is made",
+              "url": "https://github.com/harder-labs/daydropcal"
             }
           ]
         },
@@ -22,6 +30,16 @@
               "id": "note",
               "requires": null,
               "text": "Make a cup of cocoa and share a favorite winter memory."
+            },
+            {
+              "type": "image",
+              "id": "cocoa-photo",
+              "requires": null,
+              "photo": {
+                "mediaId": "2cef5122985d5510b3b0724df2fa24c5",
+                "alt": "Two steaming mugs of hot cocoa with marshmallows and a star cookie",
+                "caption": "The best part: cocoa and cookies together."
+              }
             }
           ]
         },
@@ -81,20 +99,20 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Send a kind message to someone you appreciate."
+              "text": "A little surprise is traveling to you! In this fictional story, a parcel is on its way."
             },
             {
               "type": "email",
               "id": "demo-email",
               "requires": null,
-              "subject": "A fictional winter note",
-              "text": "This sample message is never actually sent."
+              "subject": "A little parcel is on its way (demo)",
+              "text": "Your imaginary winter parcel has been packed and sent.\n\nSample tracking reference: DEMO-TRACKING-0004\n\nThis is a fictional notification, not a real shipment or tracking number."
             },
             {
               "type": "message",
               "id": "after-email",
               "requires": "demo-email",
-              "text": "Check your imaginary inbox! This surprise appeared after the demo email was marked as sent."
+              "text": "The simulated shipping email has arrived! A little patience and a surprise will be waiting at your door."
             }
           ]
         },
@@ -151,7 +169,55 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Put on a favorite winter song."
+              "text": "Remember our imaginary winter weekend away? Take a trip down memory lane — flip through three snapshots, then vote for your favorite part."
+            },
+            {
+              "type": "gallery",
+              "id": "winter-gallery",
+              "requires": null,
+              "photos": [
+                {
+                  "mediaId": "bc026753401c5d8b9dc7caa14f1c0ad0",
+                  "alt": "A warm window glowing in a snowy wooded cabin",
+                  "caption": "A cozy cabin in the woods — a fictional winter memory."
+                },
+                {
+                  "mediaId": "ae7680551f52519cbb8d67bbe89a8b52",
+                  "alt": "A quiet path through a snow-covered evergreen forest",
+                  "caption": "The little trail where the snow crunched under our boots."
+                },
+                {
+                  "mediaId": "cfe3f85921545ac59d41326129fe841c",
+                  "alt": "A frozen lake framed by snowy trees beneath a pink sunset",
+                  "caption": "One last look at the lake before heading inside."
+                }
+              ]
+            },
+            {
+              "type": "poll",
+              "id": "winter-memory-poll",
+              "requires": null,
+              "prompt": "Which part of a winter getaway would you pick?",
+              "choices": [
+                {
+                  "id": "cabin",
+                  "label": "Cozy cabin"
+                },
+                {
+                  "id": "trail",
+                  "label": "Snowy forest walk"
+                },
+                {
+                  "id": "lake",
+                  "label": "Sunset by the lake"
+                }
+              ]
+            },
+            {
+              "type": "reveal",
+              "id": "winter-poll-reveal",
+              "requires": "winter-memory-poll",
+              "text": "Good choice! Here’s to more cozy imaginary adventures together."
             }
           ]
         },
@@ -161,7 +227,51 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Find something beautiful outside."
+              "text": "A snow-day memory is hiding behind a question. Can you solve it to see the photo?"
+            },
+            {
+              "type": "trivia",
+              "id": "snowman-trivia",
+              "requires": null,
+              "prompt": "In the classic winter tradition, what vegetable is used for a snowman’s nose?",
+              "choices": [
+                {
+                  "id": "potato",
+                  "label": "Potato"
+                },
+                {
+                  "id": "carrot",
+                  "label": "Carrot"
+                },
+                {
+                  "id": "pepper",
+                  "label": "Bell pepper"
+                }
+              ],
+              "correctChoiceId": "carrot",
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "It is orange and crunchy."
+                }
+              ]
+            },
+            {
+              "type": "image",
+              "id": "snowman-memory",
+              "requires": "snowman-trivia",
+              "photo": {
+                "mediaId": "86eb2176cca15c90ad09438efcd3aec4",
+                "alt": "A handmade snowman with a carrot nose, scarf and twig arms",
+                "caption": "Our imaginary snow-day masterpiece."
+              }
+            },
+            {
+              "type": "message",
+              "id": "snowman-note",
+              "requires": "snowman-trivia",
+              "text": "There he is! A pretend chilly afternoon, a lot of snow and one very crooked scarf."
             }
           ]
         },
@@ -171,7 +281,37 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Make a paper snowflake."
+              "text": "Today’s surprise is a pretend bookshop voucher. Solve the riddle to unlock the example email."
+            },
+            {
+              "type": "riddle",
+              "id": "book-riddle",
+              "requires": null,
+              "prompt": "I have a spine but no bones, and pages full of adventures. What am I?",
+              "acceptedAnswers": [
+                "book",
+                "a book"
+              ],
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "You might find one on a shelf."
+                }
+              ]
+            },
+            {
+              "type": "email",
+              "id": "book-mail",
+              "requires": "book-riddle",
+              "subject": "Your fictional bookshop gift card",
+              "text": "Here is a pretend gift card for the Imaginary Bookshop.\n\nSample value: $10 (fictional)\nSample code: DEMO-BOOK-ONLY\n\nThis code cannot be redeemed and no real email was sent."
+            },
+            {
+              "type": "reveal",
+              "id": "book-reveal",
+              "requires": "book-mail",
+              "text": "Your sample gift email is ready to read. What story would you pick?"
             }
           ]
         },
@@ -181,7 +321,63 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Share a joke with a friend."
+              "text": "A little baking day! Flip through these three pretend kitchen memories, then test your holiday baking knowledge."
+            },
+            {
+              "type": "gallery",
+              "id": "baking-gallery",
+              "requires": null,
+              "photos": [
+                {
+                  "mediaId": "f0d552dbf24a57ea9406a37050d29bd9",
+                  "alt": "Freshly baked star and snowflake gingerbread cookies on a tray",
+                  "caption": "First came the wonderful smell of ginger and cinnamon."
+                },
+                {
+                  "mediaId": "9848d9b1330d50fbbb5cf4b022b002ec",
+                  "alt": "A colorful plate of hand-decorated Christmas cookies",
+                  "caption": "Then came the icing — more sprinkles, please!"
+                },
+                {
+                  "mediaId": "2cef5122985d5510b3b0724df2fa24c5",
+                  "alt": "Two steaming mugs of hot cocoa with marshmallows and a star cookie",
+                  "caption": "The best part: cocoa and cookies together."
+                }
+              ]
+            },
+            {
+              "type": "trivia",
+              "id": "baking-trivia",
+              "requires": null,
+              "prompt": "Which warm spice gives gingerbread its name?",
+              "choices": [
+                {
+                  "id": "ginger",
+                  "label": "Ginger"
+                },
+                {
+                  "id": "vanilla",
+                  "label": "Vanilla"
+                },
+                {
+                  "id": "nutmeg",
+                  "label": "Nutmeg"
+                }
+              ],
+              "correctChoiceId": "ginger",
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "The answer is in the name of the treat."
+                }
+              ]
+            },
+            {
+              "type": "reveal",
+              "id": "baking-reveal",
+              "requires": "baking-trivia",
+              "text": "Exactly! Ginger is the star. Time for an imaginary cookie."
             }
           ]
         },
@@ -191,7 +387,16 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Write down three things you are grateful for."
+              "text": "Tonight is movie night! Here is a sample gift card you can reveal without answering a question."
+            },
+            {
+              "type": "gift",
+              "id": "movie-card",
+              "requires": null,
+              "brand": "Imaginary Cinema",
+              "amount": "$10 fictional movie card",
+              "message": "Choose a film and settle in with a blanket. This example has no monetary value. You can copy the code or simulate emailing it to yourself.",
+              "giftRef": "demo-movie"
             }
           ]
         },
@@ -201,7 +406,32 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Look for a constellation in the evening sky."
+              "text": "Today is a pretend day at home. There is a little wrapped surprise hidden somewhere in our imaginary living room. Solve the clue to find out where!"
+            },
+            {
+              "type": "riddle",
+              "id": "hidden-gift-riddle",
+              "requires": null,
+              "prompt": "I am full of stories, but never speak. Books sit on my shelves. What am I?",
+              "acceptedAnswers": [
+                "bookshelf",
+                "bookcase",
+                "a bookshelf",
+                "a bookcase"
+              ],
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "Look for the place where books are stored."
+                }
+              ]
+            },
+            {
+              "type": "reveal",
+              "id": "hidden-gift-location",
+              "requires": "hidden-gift-riddle",
+              "text": "Look behind the blue book on the middle shelf of the imaginary bookcase. A little wrapped gift is waiting there! (This is only a demo clue, not a real home or gift.)"
             }
           ]
         },
@@ -211,7 +441,77 @@
               "type": "message",
               "id": "note",
               "requires": null,
-              "text": "Enjoy a quiet moment with a warm drink."
+              "text": "For our twelfth door, let’s combine a vote, a pretend email, a little quiz, and a gift!"
+            },
+            {
+              "type": "poll",
+              "id": "cozy-poll",
+              "requires": null,
+              "prompt": "What sounds like the perfect cozy evening?",
+              "choices": [
+                {
+                  "id": "film",
+                  "label": "A film and popcorn"
+                },
+                {
+                  "id": "game",
+                  "label": "A board game"
+                },
+                {
+                  "id": "reading",
+                  "label": "A good book"
+                }
+              ]
+            },
+            {
+              "type": "email",
+              "id": "cozy-mail",
+              "requires": "cozy-poll",
+              "subject": "A cozy evening surprise (demo)",
+              "text": "Whatever you chose, make it a special night. A sample gift code will appear after the next question. This message was not actually sent."
+            },
+            {
+              "type": "trivia",
+              "id": "cozy-trivia",
+              "requires": "cozy-mail",
+              "prompt": "Which sweet ingredient is commonly added to hot cocoa?",
+              "choices": [
+                {
+                  "id": "salt",
+                  "label": "Salt"
+                },
+                {
+                  "id": "sugar",
+                  "label": "Sugar"
+                },
+                {
+                  "id": "pepper",
+                  "label": "Pepper"
+                }
+              ],
+              "correctChoiceId": "sugar",
+              "maxAttempts": 5,
+              "hints": [
+                {
+                  "afterAttempts": 2,
+                  "text": "Think about what makes it sweet."
+                }
+              ]
+            },
+            {
+              "type": "gift",
+              "id": "cozy-card",
+              "requires": "cozy-trivia",
+              "brand": "Imaginary Winter Treats",
+              "amount": "One fictional cozy-night kit",
+              "message": "A little pretend treat to finish the countdown. This code has no monetary value and cannot be redeemed.",
+              "giftRef": "demo-cozy"
+            },
+            {
+              "type": "reveal",
+              "id": "cozy-reveal",
+              "requires": "cozy-trivia",
+              "text": "Here’s to many more little moments that matter."
             }
           ]
         },

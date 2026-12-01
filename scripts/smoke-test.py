@@ -54,13 +54,13 @@ assert call('/icon-512.png').startswith(b'\x89PNG')
 assert call('/apple-touch-icon.png').startswith(b'\x89PNG')
 call('/api/unknown', expected=404)
 call('/unlisted', expected=404)
-call('/api/me')
+assert call('/api/me')['localDate'] == '2026-12-12'
 base = '/api/years/2026'
 items = call(base + '/calendar')['items']
-assert len(items) == 24 and items[4]['state'] == 'available' and items[5]['state'] == 'locked'
+assert len(items) == 24 and all(item['state'] == 'available' for item in items[:12]) and all(item['state'] == 'locked' for item in items[12:])
 assert len(cookies) == 0, 'Read-only browsing should not allocate a demo session'
-call(base + '/days/6', expected=423)
-call(base + '/days/6/open', {}, expected=423)
+call(base + '/days/13', expected=423)
+call(base + '/days/13/open', {}, expected=423)
 opened = call(base + '/days/5/open', {})
 assert len(cookies) == 1, 'Opening a door should allocate a progress session'
 assert opened['state'] == 'opened'
@@ -81,14 +81,41 @@ assert any(b['type'] == 'riddle' for b in poll['day']['blocks'])
 riddle = call(third + '/challenges/riddle/attempts', {'requestId': str(uuid.uuid4()), 'textAnswer': ' Snowflkae! '})
 assert any(b['id'] == 'surprise' for b in riddle['day']['blocks'])
 fourth = base + '/days/4'
-assert all(b['id'] != 'after-email' for b in call(fourth)['blocks'])
+before_email = call(fourth)
+assert all(b['id'] != 'after-email' for b in before_email['blocks'])
+assert 'DEMO-TRACKING-0004' not in json.dumps(before_email)
 sent = call(fourth + '/open', {})
 assert any(b['type'] == 'email' and b['emailSent'] for b in sent['blocks'])
 assert any(b['id'] == 'after-email' for b in sent['blocks'])
-assert 'A fictional winter note' not in json.dumps(sent)
+assert any('DEMO-TRACKING-0004' in b.get('demoEmailText', '') for b in sent['blocks'])
+gallery = call(base + '/days/6/open', {})['blocks']
+photos = next(b['photos'] for b in gallery if b['id'] == 'winter-gallery')
+assert len(photos) == 3
+for photo in photos:
+    assert call(photo['url']).startswith(b'\xff\xd8')
+seventh = base + '/days/7'
+call(seventh + '/open', {})
+call(seventh + '/blocks/snowman-memory/media/0', expected=404)
+snowman = call(seventh + '/challenges/snowman-trivia/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'carrot'})['day']
+assert call(next(b['photos'][0]['url'] for b in snowman['blocks'] if b['id'] == 'snowman-memory')).startswith(b'\xff\xd8')
+eighth = base + '/days/8'
+assert 'DEMO-BOOK-ONLY' not in json.dumps(call(eighth + '/open', {}))
+book = call(eighth + '/challenges/book-riddle/attempts', {'requestId': str(uuid.uuid4()), 'textAnswer': 'a book'})
+assert 'DEMO-BOOK-ONLY' in json.dumps(book)
+tenth = base + '/days/10'
+assert any(b.get('code') == 'DEMO-MOVIE-NIGHT' for b in call(tenth + '/open', {})['blocks'])
+assert call(tenth + '/gifts/movie-card/send', {})['state'] == 'sent'
+twelfth = base + '/days/12'
+assert 'DEMO-COZY-NIGHT' not in json.dumps(call(twelfth + '/open', {}))
+vote = call(twelfth + '/challenges/cozy-poll/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'game'})
+assert any(b['id'] == 'cozy-trivia' for b in vote['day']['blocks'])
+assert 'DEMO-COZY-NIGHT' not in json.dumps(vote)
+answer = call(twelfth + '/challenges/cozy-trivia/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'sugar'})
+assert 'DEMO-COZY-NIGHT' in json.dumps(answer)
 other = build_opener(HTTPCookieProcessor(CookieJar()))
 assert call(base + '/calendar', opener=other)['items'][4]['state'] == 'available'
 assert all(b['type'] != 'gift' for b in call(base + '/days/5', opener=other)['blocks'])
+call(seventh + '/blocks/snowman-memory/media/0', expected=404, opener=other)
 call('/api/demo/reset', {}, expected=204)
 assert call(base + '/calendar')['items'][4]['state'] == 'available'
 print('Demo smoke test passed: shell, direct routes, manifest/icons, dates, interactions, isolation and reset.')

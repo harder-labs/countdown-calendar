@@ -10,13 +10,16 @@ public static class DemoEndpoints
     {
         var season = SeasonLoader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "demo-season.json")));
         var calendar = season.Calendars.Single();
-        var localDate = new DateOnly(season.Year, 12, 5);
-        var demoNow = new DateTimeOffset(season.Year, 12, 5, 12, 0, 0, TimeSpan.Zero);
+        var localDate = new DateOnly(season.Year, 12, 12);
+        var demoNow = new DateTimeOffset(season.Year, 12, 12, 12, 0, 0, TimeSpan.Zero);
         var cutoff = new DateOnly(season.Year, 12, 31);
         var gifts = new Dictionary<string, GiftAssignment>
         {
-            ["demo-cocoa"] = new("demo", new DateOnly(season.Year, 12, 5), "gift", "DEMO-NOT-REDEEMABLE")
+            ["demo-cocoa"] = new("demo", new DateOnly(season.Year, 12, 5), "gift", "DEMO-NOT-REDEEMABLE"),
+            ["demo-movie"] = new("demo", new DateOnly(season.Year, 12, 10), "movie-card", "DEMO-MOVIE-NIGHT"),
+            ["demo-cozy"] = new("demo", new DateOnly(season.Year, 12, 12), "cozy-card", "DEMO-COZY-NIGHT")
         };
+        var mediaDirectory = Path.Combine(AppContext.BaseDirectory, "demo-media");
         var cache = app.Services.GetRequiredService<IMemoryCache>();
         var sessionLock = new object();
         app.MapGet("/api/me", () => Results.Ok(new { displayName = "Winter explorer", year = season.Year, mode = "demo", localDate }));
@@ -43,6 +46,25 @@ public static class DemoEndpoints
             SimulateEmailDispatch(definition, progress);
             return Results.Ok(new { result.Outcome, result.AttemptsRemaining, day = Project(day, definition, progress) });
         }));
+        // Fictional images use the same visible-block projection and date/answer gates as private media.
+        app.MapGet("/api/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext ctx) =>
+            WithDay(year, day, ctx, (definition, progress) =>
+            {
+                var block = definition.Blocks.FirstOrDefault(b => b.Id == id && DayRules.IsVisible(b, progress));
+                if (block is null) return Results.NotFound();
+                var photos = DayRules.GetPhotos(block);
+                if (index < 0 || index >= photos.Count) return Results.NotFound();
+                var file = Path.Combine(mediaDirectory, photos[index].MediaId + ".jpg");
+                return File.Exists(file) ? Results.File(file, "image/jpeg") : Results.NotFound();
+            }));
+        app.MapPost("/api/years/{year:int}/days/{day:int}/gifts/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext ctx) =>
+            WithDay(year, day, ctx, (definition, progress) =>
+            {
+                if (progress.FirstOpenedAt is null) return Results.Conflict();
+                var gift = definition.Blocks.OfType<GiftDefinition>().FirstOrDefault(b => b.Id == id && DayRules.IsVisible(b, progress));
+                return gift is not null && GiftCode(day, gift) is not null
+                    ? Results.Ok(new { state = "sent" }) : Results.NotFound();
+            }));
         app.MapPost("/api/demo/reset", (EmptyRequest? _, HttpContext ctx) =>
         {
             var session = Session(ctx);
@@ -69,11 +91,15 @@ public static class DemoEndpoints
                 return action(calendar.Days[new DateOnly(year, 12, day)], progress);
             }
         }
+        string? GiftCode(int day, GiftDefinition gift) => gifts.TryGetValue(gift.GiftRef, out var assignment)
+                && assignment.RecipientId == calendar.RecipientId && assignment.Date == new DateOnly(season.Year, 12, day) && assignment.BlockId == gift.Id ? assignment.Code : null;
         object Project(int day, DayDefinition definition, DayProgress progress) => new
         {
             year = season.Year, day, mode = "demo", state = progress.FirstOpenedAt is null ? "available" : "opened",
-            blocks = DayRules.Project(definition, progress, gift => gifts.TryGetValue(gift.GiftRef, out var assignment)
-                && assignment.RecipientId == calendar.RecipientId && assignment.Date == new DateOnly(season.Year, 12, day) && assignment.BlockId == gift.Id ? assignment.Code : null)
+            blocks = DayRules.Project(definition, progress, gift => GiftCode(day, gift),
+                    (blockId, index, _) => $"/api/years/{season.Year}/days/{day}/blocks/{blockId}/media/{index}")
+                .Select(block => block is { Type: "email", EmailSent: true } && definition.Blocks.OfType<EmailDefinition>().FirstOrDefault(e => e.Id == block.Id) is { } mail
+                    ? block with { DemoEmailSubject = mail.Subject, DemoEmailText = mail.Text } : block).ToArray()
         };
         Dictionary<int, DayProgress>? Session(HttpContext context, bool create = false)
         {

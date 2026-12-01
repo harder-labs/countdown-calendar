@@ -10,7 +10,7 @@ export type Block = { id: string } & (
   | { type: 'gallery'; photos: VisiblePhoto[] }
   | { type: 'link'; label: string; url: string }
   | { type: 'gift'; text: string; brand: string; amount: string; code?: string }
-  | { type: 'email'; emailSent: boolean; hasReward?: boolean }
+  | { type: 'email'; emailSent: boolean; hasReward?: boolean; demoEmailSubject?: string; demoEmailText?: string }
   | { type: 'trivia' | 'poll' | 'riddle'; prompt: string; choices?: Choice[]; completed: boolean; attemptsRemaining?: number; hint?: string; hasReward?: boolean; selectedChoice?: string }
 )
 export interface Day { year: number; day: number; state: DoorState; blocks: Block[]; mode?: 'demo' | 'private' }

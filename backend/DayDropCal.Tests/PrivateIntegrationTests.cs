@@ -156,6 +156,8 @@ public sealed class PrivateIntegrationTests
             Assert.All(concurrent, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             var reveal = await alice.GetStringAsync(day, ct);
             Assert.Contains("ALICE-FICTIONAL", reveal); Assert.DoesNotContain("BOB-FICTIONAL", reveal); Assert.Contains("Alice-after-email", reveal);
+            Assert.DoesNotContain("demoEmailSubject", reveal);
+            Assert.DoesNotContain("demoEmailText", reveal);
             Assert.DoesNotContain(mediaId, reveal);
             var unlockedPhoto = await alice.GetAsync(day + "/blocks/photo/media/0", ct);
             Assert.Equal(HttpStatusCode.OK, unlockedPhoto.StatusCode);

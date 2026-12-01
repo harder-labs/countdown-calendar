@@ -26,7 +26,8 @@ public sealed record VisiblePhoto(string Url, string Alt, string? Caption);
 public sealed record VisibleBlock(string Id, string Type, string? Text = null, string? Label = null, string? Url = null,
     string? Prompt = null, IReadOnlyList<Choice>? Choices = null, bool? Completed = null, int? AttemptsRemaining = null,
     string? Hint = null, bool? HasReward = null, string? SelectedChoice = null,
-    string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null, string? Html = null, IReadOnlyList<VisiblePhoto>? Photos = null);
+    string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null, string? Html = null, IReadOnlyList<VisiblePhoto>? Photos = null,
+    string? DemoEmailSubject = null, string? DemoEmailText = null);
 
 public static class DayRules
 {

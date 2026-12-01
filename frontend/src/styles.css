@@ -610,6 +610,11 @@ footer span {
 .admin-photo { max-height: 170px; background: #eee3ce; }
 .photo-figure, .preview-block figure { margin: 0 0 12px; }
 .photo-figure figcaption, .preview-block figcaption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.gallery-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
+.gallery-controls span { font-size:.85rem; color:var(--muted); text-align:center; }
+.gallery-controls .secondary { white-space:nowrap; }
+.demo-email-preview { background:#fff9ed; border:1px solid #d5cdb7; border-radius:9px; padding:15px; margin-top:14px; }
+.demo-email-preview p:last-child { margin-bottom:0; overflow-wrap:anywhere; }
 .rich-content { overflow-wrap: anywhere; }
 .rich-content p { margin: 0 0 10px; }
 .rich-content h1,.rich-content h2,.rich-content h3 { font-size: 1.5rem; margin: 10px 0; }

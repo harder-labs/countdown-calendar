@@ -22,6 +22,8 @@
 !content/
 !content/examples/
 !content/examples/demo-season.json
+!content/examples/demo-media/
+!content/examples/demo-media/*.jpg
 
 # Explicit exclusions also apply inside allowed directories.
 **/bin/
