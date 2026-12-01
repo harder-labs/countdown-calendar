@@ -18,7 +18,7 @@ COPY content/examples/demo-season.json content/examples/
 COPY --from=frontend /src/frontend/dist backend/DayDropCal.Api/wwwroot
 RUN dotnet publish backend/DayDropCal.Api/DayDropCal.Api.csproj -c Release --no-restore -o /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:ca396ece3f2a2e62c7a03f1d7d710b8bc7e8c9dea5597d091178d9f5bfca13f0
 WORKDIR /app
 COPY --from=backend /app .
 ENV ASPNETCORE_HTTP_PORTS=8080
