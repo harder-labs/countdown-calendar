@@ -29,13 +29,13 @@ jobs:
       - run: npm audit --prefix frontend --audit-level=moderate
       - run: npm run validate-content --prefix frontend
       - run: npm run build --prefix frontend
-      - run: dotnet restore backend/Countdown.slnx --locked-mode
+      - run: dotnet restore backend/DayDropCal.slnx --locked-mode
       - name: Check NuGet security advisories
         run: |
-          dotnet list backend/Countdown.slnx package --vulnerable --include-transitive --format json --no-restore > /tmp/countdown-nuget-audit.json
+          dotnet list backend/DayDropCal.slnx package --vulnerable --include-transitive --format json --no-restore > /tmp/daydropcal-nuget-audit.json
           python3 - <<'PY'
           import json
-          report = json.load(open('/tmp/countdown-nuget-audit.json'))
+          report = json.load(open('/tmp/daydropcal-nuget-audit.json'))
           def vulnerable(value):
               if isinstance(value, dict):
                   return bool(value.get('vulnerabilities')) or any(vulnerable(child) for child in value.values())
@@ -46,11 +46,11 @@ jobs:
               print(json.dumps(report, indent=2))
               raise SystemExit('NuGet vulnerabilities detected')
           PY
-      - run: dotnet build backend/Countdown.slnx -c Release --no-restore
+      - run: dotnet build backend/DayDropCal.slnx -c Release --no-restore
       - name: Unit and private Blob integration tests
         run: |
-          docker run -d --name countdown-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
-          trap 'docker rm -f countdown-azurite' EXIT
+          docker run -d --name daydropcal-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+          trap 'docker rm -f daydropcal-azurite' EXIT
           python3 - <<'PY'
           import socket, time
           for _ in range(30):
@@ -62,13 +62,13 @@ jobs:
           else:
               raise RuntimeError('Azurite did not start')
           PY
-          COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/Countdown.Tests/Countdown.Tests.csproj -c Release --no-build
+          COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/DayDropCal.Tests/DayDropCal.Tests.csproj -c Release --no-build
       - name: Compile demo infrastructure
         run: az bicep build --file infra/demo.bicep --stdout > /dev/null
       - name: Build and smoke test the container
         run: |
-          docker build -t countdown-calendar:ci .
-          docker run -d --name countdown-demo -p 127.0.0.1:8080:8080 -e Calendar__Mode=Demo countdown-calendar:ci
-          trap 'docker rm -f countdown-demo' EXIT
+          docker build -t daydropcal:ci .
+          docker run -d --name daydropcal-demo -p 127.0.0.1:8080:8080 -e Calendar__Mode=Demo daydropcal:ci
+          trap 'docker rm -f daydropcal-demo' EXIT
           python3 scripts/smoke-test.py http://127.0.0.1:8080
-          bash scripts/scan-image.sh countdown-calendar:ci
+          bash scripts/scan-image.sh daydropcal:ci

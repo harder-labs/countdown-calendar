@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="DayDropCal.Api/DayDropCal.Api.csproj" />
+  <Project Path="DayDropCal.Core/DayDropCal.Core.csproj" />
+  <Project Path="DayDropCal.Tests/DayDropCal.Tests.csproj" />
+</Solution>

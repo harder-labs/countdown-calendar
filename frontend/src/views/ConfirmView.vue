@@ -23,7 +23,7 @@ async function confirm() {
   <section class="story"><article class="block">
     <p v-if="token">Tap below to sign in on this device.</p>
     <p v-else>This sign-in link is missing or has already been used.</p>
-    <button v-if="token" class="primary" :disabled="busy" @click="confirm">{{ busy ? 'Signing in…' : 'Sign in to Countdown Calendar' }}</button>
+    <button v-if="token" class="primary" :disabled="busy" @click="confirm">{{ busy ? 'Signing in…' : 'Sign in to DayDropCal' }}</button>
     <p v-if="error" role="alert">{{ error }}</p>
     <p><RouterLink :to="purpose === 'admin' ? '/admin/login' : '/login'">Request a new sign-in link</RouterLink></p>
   </article></section>

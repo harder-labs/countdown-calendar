@@ -1,0 +1,308 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DayDropCal.Api.Private;
+using DayDropCal.Core;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Xunit;
+
+namespace DayDropCal.Tests;
+
+public sealed class PrivateIntegrationTests
+{
+    public static bool HasAzurite => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COUNTDOWN_BLOB_TEST_CONNECTION"));
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Factory(string mailbox, TestClock clock) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            var settings = new Dictionary<string, string?>
+            {
+                ["Calendar:Mode"] = "PrivateTest", ["Calendar:PublicOrigin"] = "http://localhost", ["Calendar:Year"] = "2026",
+                ["Calendar:AdminEmail"] = "admin@example.test", ["Storage:ConnectionString"] = Environment.GetEnvironmentVariable("COUNTDOWN_BLOB_TEST_CONNECTION"),
+                ["Email:TestMailbox"] = mailbox
+            };
+            foreach (var setting in settings) builder.UseSetting(setting.Key, setting.Value);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
+            builder.ConfigureServices(services => { services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(clock); });
+        }
+    }
+
+    [Fact(Skip = "Start a disposable Azurite instance and set COUNTDOWN_BLOB_TEST_CONNECTION.", SkipUnless = nameof(HasAzurite))]
+    public async Task PrivateAuthenticationAndCalendarStateSurviveConcurrencyAndRestart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mailbox = Path.Combine(Path.GetTempPath(), "countdown-mail-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(mailbox);
+        var clock = new TestClock();
+        try
+        {
+            await using var factory = new Factory(mailbox, clock);
+            var admin1 = factory.CreateClient(); var admin2 = factory.CreateClient();
+            var anon = factory.CreateClient();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Post(anon, "/api/demo/reset", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.Accepted, (await Post(anon, "/api/auth/request-link", new { email = "unknown@example.test", purpose = "recipient" })).StatusCode);
+            Assert.Empty(Directory.GetFiles(mailbox));
+            await RequestLink(anon, "admin@example.test", "admin");
+            var adminToken = Token(mailbox, "admin@example.test");
+            var attempts = await Task.WhenAll(Post(admin1, "/api/auth/exchange", new { token = adminToken, purpose = "admin" }),
+                Post(admin2, "/api/auth/exchange", new { token = adminToken, purpose = "admin" }));
+            Assert.Single(attempts, r => r.StatusCode == HttpStatusCode.OK);
+            Assert.Single(attempts, r => r.StatusCode == HttpStatusCode.Unauthorized);
+            var admin = attempts[0].IsSuccessStatusCode ? admin1 : admin2;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            Assert.Equal(0, (await Json(await admin.GetAsync("/api/admin/recipients", ct))).GetArrayLength());
+
+            var a = await Json(await Post(admin, "/api/admin/recipients", new { email = "alice@example.test", displayName = "Alice", timeZone = "America/Chicago", isTest = false }));
+            var b = await Json(await Post(admin, "/api/admin/recipients", new { email = "bob@example.test", displayName = "Bob Test", timeZone = "Pacific/Kiritimati", isTest = true, testNow = "2026-12-01T00:00:00Z" }));
+            var aId = a.GetProperty("id").GetString()!; var bId = b.GetProperty("id").GetString()!;
+            Assert.Equal(2, (await Json(await admin.GetAsync("/api/admin/recipients", ct))).GetArrayLength());
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/recipients", new { email = "alice@example.test", displayName = "Duplicate", timeZone = "UTC" })).StatusCode);
+            var blobs = factory.Services.GetRequiredService<BlobDocuments>();
+            var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC8sAAAAASUVORK5CYII=");
+            var uploaded = await Json(await Upload(admin, png));
+            var mediaId = uploaded.GetProperty("mediaId").GetString()!;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Upload(anon, png)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Upload(admin, [1, 2, 3])).StatusCode);
+            var adminPhoto = await admin.GetAsync("/api/admin/media/" + mediaId, ct);
+            Assert.Equal("image/png", adminPhoto.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(png, await adminPhoto.Content.ReadAsByteArrayAsync(ct));
+            var season = new Season(1, 2026, [MakeCalendar(aId, "Alice", mediaId), MakeCalendar(bId, "Bob")]);
+            SeasonValidator.Validate(season);
+            var gifts = new Dictionary<string, GiftAssignment>
+            {
+                ["gift-" + aId] = new(aId, new DateOnly(2026, 12, 3), "gift", "ALICE-FICTIONAL"),
+                ["gift-" + bId] = new(bId, new DateOnly(2026, 12, 3), "gift", "BOB-FICTIONAL")
+            };
+            var publication = new SeasonPublication(season, gifts);
+            Assert.True(await blobs.Write("content", "2026/publication.json", publication, ct: ct));
+            Assert.False(await blobs.Write("content", "2026/publication.json", publication, ct: ct));
+
+            var alice = factory.CreateClient(); var bob = factory.CreateClient();
+            await RequestLink(alice, "alice@example.test", "recipient", "/years/2026/days/3");
+            var aliceToken = Token(mailbox, "alice@example.test");
+            var wrongRole = await Post(alice, "/api/auth/exchange", new { token = aliceToken, purpose = "admin" });
+            Assert.Equal(HttpStatusCode.Unauthorized, wrongRole.StatusCode);
+            var aLogin = await Post(alice, "/api/auth/exchange", new { token = aliceToken, purpose = "recipient" });
+            Assert.Equal("/years/2026/days/3", (await Json(aLogin)).GetProperty("returnPath").GetString());
+            var aCookie = aLogin.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+            await RequestLink(bob, "bob@example.test", "recipient");
+            var bLogin = await Post(bob, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "recipient" });
+            Assert.Equal(HttpStatusCode.OK, bLogin.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/recipients", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Locked, (await bob.GetAsync("/api/years/2026/days/3", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, $"/api/admin/recipients/{aId}/test-clock", new { testNow = "2026-12-24T00:00:00Z" })).StatusCode);
+            var ownA = await (await alice.GetAsync("/api/years/2026/days/1", ct)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            var ownB = await (await bob.GetAsync("/api/years/2026/days/1", ct)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Contains("Alice-only", ownA); Assert.DoesNotContain("Bob-only", ownA);
+            Assert.Contains("Bob-only", ownB); Assert.DoesNotContain("Alice-only", ownB);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/media/" + mediaId, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/season/draft", ct)).StatusCode);
+
+            // Draft updates are isolated from recipients and require a current ETag.
+            var draft = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var publishedRevision = draft.GetProperty("publishedRevision").GetString();
+            var copyDays = season.Calendars[1].Days.ToDictionary();
+            copyDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "**Bob draft**", "markdown")]);
+            var edited = season with { Calendars = [season.Calendars[0], season.Calendars[1] with { Days = copyDays }] };
+            var saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
+            var revision = saved.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null })).StatusCode);
+            Assert.Contains("Bob-only", await bob.GetStringAsync("/api/years/2026/days/1", ct));
+            var preview = await (await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, completed = new[] { "puzzle" }, sentEmails = new[] { "mail" } })).Content.ReadAsStringAsync(ct);
+            Assert.Contains("Alice-after-email", preview);
+            Assert.Contains("/api/admin/media/", preview);
+            Assert.DoesNotContain("ALICE-FICTIONAL", preview);
+            Assert.Empty(Directory.GetFiles(mailbox, "content-*.json"));
+            Assert.Null(await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct));
+            var frozenDays = season.Calendars[0].Days.ToDictionary();
+            frozenDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "Do not overwrite")]);
+            var frozenEdit = edited with { Calendars = [edited.Calendars[0] with { Days = frozenDays }, edited.Calendars[1]] };
+            var invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(frozenEdit, gifts), revision }));
+            var invalidRevision = invalid.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
+            var changedGifts = new Dictionary<string, GiftAssignment>(gifts) { ["gift-" + aId] = gifts["gift-" + aId] with { Code = "CHANGED-FICTIONAL" } };
+            invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, changedGifts), revision = invalidRevision }));
+            invalidRevision = invalid.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = invalidRevision }));
+            revision = saved.GetProperty("revision").GetString();
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
+            Assert.NotNull(await blobs.Read<SeasonPublication>("content", "2026/publication.json", ct));
+            var newBob = await Json(await bob.GetAsync("/api/years/2026/days/1", ct));
+            Assert.Contains("<strong>Bob draft</strong>", newBob.GetProperty("blocks")[0].GetProperty("html").GetString());
+
+            const string day = "/api/years/2026/days/3";
+            var opened = await (await Post(alice, day + "/open", new { })).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("ALICE-FICTIONAL", opened);
+            Assert.DoesNotContain("acceptedAnswers", opened);
+            Assert.Equal(HttpStatusCode.NotFound, (await alice.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Locked, (await alice.GetAsync("/api/years/2026/days/6/blocks/photo/media/0", ct)).StatusCode);
+            var attempt = new { requestId = Guid.NewGuid(), textAnswer = "snowflkae!" };
+            var concurrent = await Task.WhenAll(Post(alice, day + "/challenges/puzzle/attempts", attempt), Post(alice, day + "/challenges/puzzle/attempts", attempt));
+            Assert.All(concurrent, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            var reveal = await alice.GetStringAsync(day, ct);
+            Assert.Contains("ALICE-FICTIONAL", reveal); Assert.DoesNotContain("BOB-FICTIONAL", reveal); Assert.Contains("Alice-after-email", reveal);
+            Assert.DoesNotContain(mediaId, reveal);
+            var unlockedPhoto = await alice.GetAsync(day + "/blocks/photo/media/0", ct);
+            Assert.Equal(HttpStatusCode.OK, unlockedPhoto.StatusCode);
+            Assert.Equal(png, await unlockedPhoto.Content.ReadAsByteArrayAsync(ct));
+            Assert.Equal("no-store", unlockedPhoto.Headers.CacheControl?.ToString());
+            Assert.Equal(HttpStatusCode.OK, (await alice.GetAsync(day + "/blocks/gallery/media/1", ct)).StatusCode);
+            Assert.Single(Directory.GetFiles(mailbox, "content-*.json"));
+            var progress = (await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct))!.Value;
+            Assert.Single(progress.Challenges["puzzle"].Outcomes);
+            Assert.Single(progress.SentEmailBlocks);
+            var deliveryKey = Assert.Single(await blobs.Keys("state", "deliveries/content-", ct));
+            var delivery = (await blobs.Read<EmailDelivery>("state", deliveryKey, ct))!.Value;
+            Assert.Equal(1, delivery.Attempts);
+            Assert.Equal("sent", delivery.State);
+            var giftSends = await Task.WhenAll(Post(alice, day + "/gifts/gift/send", new { }), Post(alice, day + "/gifts/gift/send", null));
+            Assert.All(giftSends, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            Assert.Single(Directory.GetFiles(mailbox, "gift-*.json"));
+
+            var coordinator = factory.Services.GetRequiredService<DeliveryCoordinator>();
+            var retryId = DeliveryCoordinator.Id("test", "retry");
+            var sends = 0;
+            Assert.Equal("pending", await coordinator.Run(retryId, _ => { sends++; throw new HttpRequestException(); }, ct));
+            Assert.Equal("pending", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal(1, sends);
+            clock.Now = clock.Now.AddMinutes(3);
+            Assert.Equal("sent", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal("sent", await coordinator.Run(retryId, _ => { sends++; return Task.CompletedTask; }, ct));
+            Assert.Equal(2, sends);
+
+            var adminProgress = await Json(await admin.GetAsync($"/api/admin/recipients/{aId}/progress", ct));
+            Assert.True(adminProgress.GetProperty("days")[2].GetProperty("opened").GetBoolean());
+            Assert.Equal(1, adminProgress.GetProperty("days")[2].GetProperty("completedChallenges").GetInt32());
+
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-03T00:00:00Z" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(bob, "/api/preferences/email", new { automaticEmail = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(bob, day + "/open", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
+            var bobAttempt = await (await Post(bob, day + "/challenges/puzzle/attempts", new { requestId = Guid.NewGuid(), textAnswer = "snowflake" })).Content.ReadAsStringAsync(ct);
+            Assert.DoesNotContain("Bob-after-email", bobAttempt);
+            var manualEmail = await (await Post(bob, day + "/emails/mail/send", null)).Content.ReadAsStringAsync(ct);
+            Assert.Contains("Bob-after-email", manualEmail);
+            Assert.DoesNotContain("ALICE-FICTIONAL", manualEmail);
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/reset", null)).StatusCode);
+            Assert.Equal("available", (await Json(await bob.GetAsync(day, ct))).GetProperty("state").GetString());
+            Assert.Equal("opened", (await Json(await alice.GetAsync(day, ct))).GetProperty("state").GetString());
+
+            // A new host using the same blobs resolves the original token and previously completed progress.
+            await using var restarted = new Factory(mailbox, clock);
+            var afterRestart = restarted.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+            afterRestart.DefaultRequestHeaders.Add("Cookie", aCookie);
+            Assert.Contains("ALICE-FICTIONAL", await afterRestart.GetStringAsync(day, ct));
+
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/revoke", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await bob.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await Post(alice, "/api/auth/logout", new { purpose = "recipient" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await afterRestart.GetAsync("/api/me", ct)).StatusCode);
+            clock.Now = clock.Now.AddMinutes(2);
+            await RequestLink(bob, "bob@example.test", "recipient");
+            var expired = Token(mailbox, "bob@example.test");
+            clock.Now = clock.Now.AddMinutes(16);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(bob, "/api/auth/exchange", new { token = expired, purpose = "recipient" })).StatusCode);
+            clock.Now = clock.Now.AddHours(25);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+
+            // Exercise the bounded per-recipient subscription storage without contacting a push provider.
+            var pushAccount = new Account { Id = Guid.NewGuid().ToString("N"), Email = "push@example.test", DisplayName = "Push fixture", Role = PrivateAccounts.Recipient,
+                Sessions = [new LoginSession("fixture-session", clock.Now.AddDays(1), PrivateAccounts.Recipient)] };
+            var push = new CalendarPush(blobs, new PushSettings("fixture", "fixture", "mailto:fixture@example.test"),
+                factory.Services.GetRequiredService<DeliveryCoordinator>(), clock);
+            PushInput Device(int number) => new($"https://fcm.googleapis.com/fcm/send/fictional-{number}", new string('A', 87), new string('A', 22));
+            for (int i = 0; i < 10; i++) await push.Subscribe(pushAccount, "fixture-session", Device(i), ct);
+            var capError = await Assert.ThrowsAsync<CalendarRuleException>(() => push.Subscribe(pushAccount, "fixture-session", Device(10), ct));
+            Assert.Equal(409, capError.StatusCode);
+            await push.Unsubscribe(pushAccount, "fixture-session", Device(0).Endpoint, ct);
+            await push.Subscribe(pushAccount, "fixture-session", Device(10), ct);
+            Assert.Equal(10, (await blobs.Read<PushDevices>("state", $"subscriptions/{pushAccount.Id}/devices.json", ct))!.Value.Devices.Count);
+
+            // The preview mailbox must continue working after its old 500-record listing limit.
+            var mailboxSender = new PreviewMailboxSender(blobs, TimeProvider.System);
+            for (int i = 0; i < 505; i++)
+                await blobs.Write("state", $"preview-mail/fixture-{i:D3}.json", new PreviewMail("fixture@example.test", $"Fixture {i}", "Fictional", null, DateTimeOffset.UtcNow), ct: ct);
+            Assert.Equal(300, (await mailboxSender.ReadRecent(ct)).Count);
+            Assert.Equal(300, (await blobs.Keys("state", "preview-mail/", ct)).Count);
+            var futureMailbox = new PreviewMailboxSender(blobs, new TestClock { Now = DateTimeOffset.UtcNow.AddDays(8) });
+            Assert.Empty(await futureMailbox.ReadRecent(ct));
+        }
+        finally { Directory.Delete(mailbox, true); }
+    }
+
+    private static CalendarDefinition MakeCalendar(string id, string name, string? mediaId = null)
+    {
+        var days = Enumerable.Range(1, 24).ToDictionary(n => new DateOnly(2026, 12, n), n =>
+            new DayDefinition([new MessageDefinition("note", null, name + "-only")]));
+        days[new DateOnly(2026, 12, 3)] = new([
+            new RiddleDefinition("puzzle", null, "What falls in winter?", ["snowflake"], 5),
+            new GiftDefinition("gift", "puzzle", "Fictional shop", "A test", "Sample", "gift-" + id),
+            new EmailDefinition("mail", "puzzle", "Fictional message", "Only test mail"),
+            new MessageDefinition("after", "mail", name + "-after-email")]);
+        if (mediaId is not null)
+        {
+            var day = days[new DateOnly(2026, 12, 3)];
+            days[new DateOnly(2026, 12, 3)] = new([..day.Blocks,
+                new ImageDefinition("photo", "puzzle", new(mediaId, "A fictional photo")),
+                new GalleryDefinition("gallery", "puzzle", [new(mediaId, "First"), new(mediaId, "Second")])]);
+        }
+        return new(id, days);
+    }
+
+    private static async Task RequestLink(HttpClient client, string email, string purpose, string? returnPath = null)
+        => Assert.Equal(HttpStatusCode.Accepted, (await Post(client, "/api/auth/request-link", new { email, purpose, returnPath })).StatusCode);
+
+    private static string Token(string mailbox, string email)
+    {
+        var text = Directory.GetFiles(mailbox, "login-*.json").OrderByDescending(File.GetLastWriteTimeUtc)
+            .Select(file => JsonDocument.Parse(File.ReadAllText(file)).RootElement.Clone())
+            .First(record => record.GetProperty("email").GetString() == email).GetProperty("text").GetString()!;
+        return text.Split("#token=")[1].Split('&')[0];
+    }
+
+    private static Task<HttpResponseMessage> Post(HttpClient client, string path, object? body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body is null ? new ByteArrayContent([]) : JsonContent.Create(body) };
+        if (body is null) request.Content.Headers.ContentType = new("application/json");
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Countdown-Request", "1");
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+    private static Task<HttpResponseMessage> Put(HttpClient client, string path, object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Countdown-Request", "1");
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+    private static Task<HttpResponseMessage> Upload(HttpClient client, byte[] bytes)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/media") { Content = new ByteArrayContent(bytes) };
+        request.Content.Headers.ContentType = new("image/png");
+        request.Headers.Add("Origin", "http://localhost");
+        request.Headers.Add("X-Countdown-Request", "1");
+        return client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, $"Unexpected response status {(int)response.StatusCode}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+}

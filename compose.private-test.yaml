@@ -19,7 +19,7 @@ services:
       Calendar__Year: 2026
       Calendar__AdminEmail: admin@example.test
       Storage__ConnectionString: UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite
-      Email__TestMailbox: /tmp/countdown-test-mail
+      Email__TestMailbox: /tmp/daydropcal-test-mail
     ports:
       - "127.0.0.1:8082:8080"
 volumes:

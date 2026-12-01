@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [vue(), VitePWA({
     strategies: 'injectManifest', srcDir: 'src', filename: 'sw.ts', registerType: 'prompt',
     manifest: {
-      id: '/', name: 'Countdown Calendar', short_name: 'Countdown', description: 'A little joy behind every door.',
+      id: '/', name: 'DayDropCal', short_name: 'DayDropCal', description: 'A little joy behind every door.',
       start_url: '/', scope: '/', display: 'standalone', theme_color: '#123a35', background_color: '#123a35',
       icons: [
         { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

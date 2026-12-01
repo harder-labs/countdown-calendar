@@ -43,9 +43,10 @@ for _ in range(30):
 else:
     raise RuntimeError('Demo server did not become ready')
 
-assert b'Countdown Calendar' in call('/')
-assert b'Countdown Calendar' in call('/years/2026/days/5')
-assert b'Countdown Calendar' in call('/settings')
+assert b'DayDropCal' in call('/')
+assert b'DayDropCal' in call('/demo')
+assert b'DayDropCal' in call('/years/2026/days/5')
+assert b'DayDropCal' in call('/settings')
 assert call('/manifest.webmanifest')
 assert call('/sw.js')
 assert call('/icon-192.png').startswith(b'\x89PNG')

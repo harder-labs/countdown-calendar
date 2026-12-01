@@ -1,7 +1,7 @@
 @description('Base name for the demonstration app and its environment.')
 @minLength(3)
 @maxLength(24)
-param name string = 'countdown-demo'
+param name string = 'daydropcal-demo'
 
 param location string = resourceGroup().location
 

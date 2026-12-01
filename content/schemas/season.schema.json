@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Countdown Calendar season (initial demo schema)",
+  "title": "DayDropCal season (initial demo schema)",
   "description": "The server additionally checks recipient IDs, dates, challenge gates, choices and gift references.",
   "type": "object",
   "additionalProperties": false,

@@ -39,7 +39,7 @@ function track(page) {
 }
 async function confirm(page, link, target) {
   await page.goto(link)
-  await page.getByRole('button', { name: 'Sign in to Countdown Calendar' }).click()
+  await page.getByRole('button', { name: 'Sign in to DayDropCal' }).click()
   await page.waitForURL(target)
 }
 async function blockIds(page, expected, label) {
@@ -69,6 +69,9 @@ async function testDemo() {
       openStatuses.push(response.status())
   })
   await page.goto(demo)
+  await page.getByRole('heading', { name: 'A little joy. Every day.' }).waitFor()
+  await page.getByRole('link', { name: 'Try the live demo' }).click()
+  await page.waitForURL('**/demo')
   await page.getByRole('link', { name: 'December 1, available' }).waitFor()
   assert.equal(await page.locator('.door.locked').count(), 19)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
@@ -431,7 +434,7 @@ async function verifyDoor(recipient, session, day) {
       await page.waitForFunction(id=>!document.querySelector('#block-'+id+' button.secondary')?.disabled,gift.id)
     }
     const code=await article.locator('code').textContent()
-    recipient.expectedMessages.push({subject:'Your Countdown Calendar gift',includes:code})
+    recipient.expectedMessages.push({subject:'Your DayDropCal gift',includes:code})
   }
   for(const email of visible.filter(b=>b.type==='email')) recipient.expectedMessages.push({subject:email.subject,includes:email.text})
   // Confirm the actual persisted projection, rather than just rendered UI, has the expected order.

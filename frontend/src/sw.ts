@@ -13,12 +13,12 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 // Cache only public app-shell assets; no API responses or private media.
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-  allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
+  allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:demo|settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
 }))
 
 self.addEventListener('push', event => {
   const payload = event.data?.json() ?? {}
-  event.waitUntil(self.registration.showNotification('Countdown Calendar', {
+  event.waitUntil(self.registration.showNotification('DayDropCal', {
     body: typeof payload.body === 'string' ? payload.body : 'A new door is waiting.',
     tag: typeof payload.tag === 'string' ? payload.tag : 'countdown',
     data: { url: typeof payload.url === 'string' && /^\/years\/\d{4}(?:\/days\/\d{1,2})?$/.test(payload.url) ? payload.url : '/' }

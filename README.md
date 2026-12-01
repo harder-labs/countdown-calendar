@@ -1,8 +1,12 @@
-# Countdown Calendar
+# DayDropCal
 
 An open-source, installable Advent-style countdown calendar for sharing little surprises, messages, and activities. Built with Vue 3, TypeScript, Vite, and ASP.NET Core on .NET 10.
 
 **Project status:** Public demo and private-mode calendar studio. Blob-backed accounts, passwordless email sign-in, role isolation, durable progress, test clocks, visual draft/publish authoring, private photos, galleries, rich text and email-gated reveals are implemented. Gift email, in-app local-time reminders, Web Push and an authenticated fictional Azure preview are implemented. Complete real email provider and physical-device notification checks before a family launch.
+
+## Try DayDropCal
+
+Visit [daydropcal.com](https://daydropcal.com) for the project introduction or [open the public demo](https://daydropcal.com/demo). The hosted demo uses fictional content; the open-source software can be self-hosted for a private family calendar.
 
 ## Try the demo locally
 
@@ -14,7 +18,7 @@ The demo is entirely fictional, does not need any cloud credentials, and fixes i
 docker compose up --build
 ```
 
-Visit [http://localhost:8080](http://localhost:8080). Stop with `docker compose down`.
+Visit [http://localhost:8080](http://localhost:8080) for the introduction or [http://localhost:8080/demo](http://localhost:8080/demo) for the calendar. Stop with `docker compose down`.
 
 ### Run from source
 
@@ -23,7 +27,7 @@ Requirements: .NET 10 SDK and Node.js 24 (with npm).
 Terminal 1:
 
 ```sh
-Calendar__Mode=Demo dotnet run --project backend/Countdown.Api --urls http://localhost:5080
+Calendar__Mode=Demo dotnet run --project backend/DayDropCal.Api --urls http://localhost:5080
 ```
 
 Terminal 2:
@@ -42,8 +46,8 @@ Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests t
 npm ci --prefix frontend
 npm run validate-content --prefix frontend
 npm run build --prefix frontend
-dotnet build backend/Countdown.slnx
-dotnet test --project backend/Countdown.Tests/Countdown.Tests.csproj
+dotnet build backend/DayDropCal.slnx
+dotnet test --project backend/DayDropCal.Tests/DayDropCal.Tests.csproj
 ```
 
 With the built demo running at port 8080:
@@ -69,9 +73,9 @@ Set `COUNTDOWN_REUSE_QA=1` to rerun already-published QA fixtures without re-aut
 CI starts a disposable Azurite Blob emulator and runs the private HTTP integration suite, including simultaneous magic-link exchange, role and recipient isolation, test clocks/reset, conditional progress updates, email gating and restart/revocation. To run it locally:
 
 ```sh
-docker run --rm -d --name countdown-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
-COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/Countdown.Tests/Countdown.Tests.csproj
-docker stop countdown-azurite
+docker run --rm -d --name daydropcal-azurite -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --silent
+COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/DayDropCal.Tests/DayDropCal.Tests.csproj
+docker stop daydropcal-azurite
 ```
 
 Use a fresh, disposable emulator for these tests. The optional live Azure adapter smoke test requires a dedicated disposable storage account and `COUNTDOWN_AZURE_BLOB_TEST_URI`; it uses Azure CLI identity rather than shared keys.
@@ -82,7 +86,7 @@ Use a fresh, disposable emulator for these tests. The optional live Azure adapte
 docker compose -f compose.private-test.yaml up --build
 ```
 
-Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and request a link for `admin@example.test`. This explicit Development-only loopback mode writes fictional email to a local mailbox inside the container, never to the internet. Inspect it with `docker compose -f compose.private-test.yaml exec private-test ls /tmp/countdown-test-mail`, then read the named JSON file using `cat` through the same command. Open the captured link and confirm. Create a fictional test recipient in the Recipients tab, then open Calendar studio and create its 24 days. Stop with `docker compose -f compose.private-test.yaml down`.
+Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and request a link for `admin@example.test`. This explicit Development-only loopback mode writes fictional email to a local mailbox inside the container, never to the internet. Inspect it with `docker compose -f compose.private-test.yaml exec private-test ls /tmp/daydropcal-test-mail`, then read the named JSON file using `cat` through the same command. Open the captured link and confirm. Create a fictional test recipient in the Recipients tab, then open Calendar studio and create its 24 days. Stop with `docker compose -f compose.private-test.yaml down`.
 
 ### Calendar studio
 
@@ -93,9 +97,9 @@ Save drafts without publishing; preview gates using simulated completed challeng
 ## How it works
 
 - `frontend/` — Vue routes, calendar/story views, lazy-loaded visual admin studio, installable web app shell. The service worker caches only public app assets, never API responses.
-- `backend/Countdown.Core/` — typed content definitions, season validation, date availability, challenge rules and explicit safe projections.
-- `backend/Countdown.Api/` — same-origin HTTP API, independent demo and private modes, Blob persistence, magic links, admin account management, email sender, and static hosting.
-- `backend/Countdown.Tests/` — core rules and private-mode integration tests.
+- `backend/DayDropCal.Core/` — typed content definitions, season validation, date availability, challenge rules and explicit safe projections.
+- `backend/DayDropCal.Api/` — same-origin HTTP API, independent demo and private modes, Blob persistence, magic links, admin account management, email sender, and static hosting.
+- `backend/DayDropCal.Tests/` — core rules and private-mode integration tests.
 - `content/` — versioned JSON Schema and the fictional, 24-door demo season. The server also validates semantic rules not expressible by the schema.
 - `infra/` — deployment notes for separate public and private environments.
 
@@ -103,7 +107,7 @@ The browser receives only the blocks it is allowed to see. Earlier challenge com
 
 ## Hosting and private data
 
-The intended hosting is Azure Container Apps with a public demo hostname and a separately configured private family hostname; the admin studio is available at `/admin` on the family hostname. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), or `PrivateTest` (local-only Development, Azurite and a captured test mailbox). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
+The intended hosting is Azure Container Apps with a public demo hostname and a separately configured private family hostname; the admin studio is available at `/admin` on the family hostname. The image requires an explicit `Calendar__Mode`: `Demo` (fictional, in-memory), `Private` (HTTPS, managed-identity Blob storage and Resend), `PrivateTest` (local-only Development, Azurite and a captured test mailbox), or `Setup` (an intentionally non-calendar placeholder for a reserved family hostname). For hosted instances, set `Calendar__PublicOrigin` to the final HTTPS origin so cookie and origin checks work through the managed ingress. See [deployment notes](infra/README.md).
 
 Only reusable source, public assets, and invented examples belong in this repository. Keep actual calendar definitions, names, emails, private photos, gifts, credentials and deployment parameters in a separate private directory. Do not put real content in the demo image or fixtures. Private mode uses role-scoped email magic links and one private Blob account for content and state; the lightweight reminder worker sends email and Web Push for compatible iOS/iPadOS and Android devices. No separate job or database is required.
 

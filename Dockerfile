@@ -9,14 +9,14 @@ RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS backend
 WORKDIR /src
-COPY backend/Countdown.Core/Countdown.Core.csproj backend/Countdown.Core/packages.lock.json backend/Countdown.Core/
-COPY backend/Countdown.Api/Countdown.Api.csproj backend/Countdown.Api/packages.lock.json backend/Countdown.Api/
-RUN dotnet restore backend/Countdown.Api/Countdown.Api.csproj --locked-mode
-COPY backend/Countdown.Core/ backend/Countdown.Core/
-COPY backend/Countdown.Api/ backend/Countdown.Api/
+COPY backend/DayDropCal.Core/DayDropCal.Core.csproj backend/DayDropCal.Core/packages.lock.json backend/DayDropCal.Core/
+COPY backend/DayDropCal.Api/DayDropCal.Api.csproj backend/DayDropCal.Api/packages.lock.json backend/DayDropCal.Api/
+RUN dotnet restore backend/DayDropCal.Api/DayDropCal.Api.csproj --locked-mode
+COPY backend/DayDropCal.Core/ backend/DayDropCal.Core/
+COPY backend/DayDropCal.Api/ backend/DayDropCal.Api/
 COPY content/examples/demo-season.json content/examples/
-COPY --from=frontend /src/frontend/dist backend/Countdown.Api/wwwroot
-RUN dotnet publish backend/Countdown.Api/Countdown.Api.csproj -c Release --no-restore -o /app
+COPY --from=frontend /src/frontend/dist backend/DayDropCal.Api/wwwroot
+RUN dotnet publish backend/DayDropCal.Api/DayDropCal.Api.csproj -c Release --no-restore -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21
 WORKDIR /app
@@ -24,4 +24,4 @@ COPY --from=backend /app .
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER $APP_UID
-ENTRYPOINT ["dotnet", "Countdown.Api.dll"]
+ENTRYPOINT ["dotnet", "DayDropCal.Api.dll"]

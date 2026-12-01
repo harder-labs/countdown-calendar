@@ -621,3 +621,43 @@ footer span {
 .drag-handle { cursor: grab; font-size: 1.35rem; touch-action: none; color: var(--muted); }
 .editor-progress { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
 @media(max-width:390px){ .editor-days { grid-template-columns:repeat(4,minmax(0,1fr)); } .editor-card { padding:9px; } }
+
+/* Public brochure: the family calendar itself retains the familiar door layout. */
+.brochure-hero {
+  display:grid;
+  grid-template-columns:1.2fr 1fr;
+  align-items:center;
+  gap:36px;
+  padding:64px 0 50px;
+}
+.brochure-copy .eyebrow,.brochure-about .eyebrow { color:var(--gold); }
+.brochure-copy h1 { font-size:clamp(3rem,7vw,4.8rem); }
+.brochure-lead { color:#dce7dc; font-size:1.12rem; max-width:440px; margin:24px 0; }
+.brochure-actions { display:flex; align-items:center; flex-wrap:wrap; gap:17px; }
+.brochure-cta { display:inline-flex; align-items:center; justify-content:space-between; gap:14px; min-height:48px; padding:11px 19px; border-radius:10px; text-decoration:none; background:var(--gold); color:var(--pine); font-weight:750; }
+.brochure-cta:hover { background:#f6daa1; }
+.brochure-link { color:var(--cream); font-size:.9rem; text-underline-offset:4px; }
+.brochure-note { color:#b8cdbb; font-size:.82rem; margin:15px 0 0; }
+.brochure-illustration { position:relative; min-height:300px; display:grid; place-items:center; isolation:isolate; }
+.brochure-paper { position:relative; z-index:1; width:min(100%,235px); padding:24px 18px 28px; text-align:center; color:var(--pine); background:var(--paper); border:2px solid var(--gold); border-radius:20px; box-shadow:0 12px 36px #071d1a55; transform:rotate(-3deg); }
+.brochure-paper .eyebrow { color:#85643d; font-size:.63rem; }
+.brochure-day { display:block; font-family:Georgia,serif; font-size:6rem; line-height:1; letter-spacing:-.08em; }
+.brochure-star { color:#a84d54; font-size:2.1rem; display:block; }
+.brochure-paper p:last-child { font-family:Georgia,serif; font-size:1.35rem; line-height:1.25; margin:8px 0 0; }
+.brochure-mini { position:absolute; left:0; top:25px; width:78px; height:90px; padding:10px; border:1px solid #e5c58599; border-radius:12px; display:grid; text-align:center; color:var(--gold); background:#28574c; transform:rotate(-12deg); }
+.brochure-mini small { font-size:1.2rem; font-family:Georgia,serif; }
+.brochure-mini-last { left:auto; right:0; top:auto; bottom:19px; transform:rotate(12deg); background:#944b52; }
+.brochure-features { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.brochure-features article { border:1px solid #e5c58545; border-radius:15px; padding:21px; background:#24524755; }
+.brochure-features article>span { color:var(--gold); font-size:1.4rem; }
+.brochure-features h2 { font-size:1.4rem; margin:5px 0 11px; }
+.brochure-features p,.brochure-about p:not(.eyebrow) { color:#dce7dc; font-size:.96rem; }
+.brochure-about { padding:34px 0; margin-top:22px; }
+.brochure-about h2 { font-size:2rem; margin-bottom:14px; }
+.brochure-about p:not(.eyebrow) { max-width:600px; margin-bottom:14px; }
+.brochure-about a { color:var(--gold); text-underline-offset:4px; }
+@media (max-width:650px) {
+  .brochure-hero { grid-template-columns:1fr; padding:38px 0 22px; gap:12px; }
+  .brochure-illustration { width:min(100%,330px); margin:0 auto; }
+  .brochure-features { grid-template-columns:1fr; }
+}

@@ -1,6 +1,6 @@
 # Deployment
 
-The public demo and eventual family calendar must be independent deployments with separate hostnames, configuration and state. Two subdomains of one registered domain are sufficient (for example, countdown.example.com and family-countdown.example.com). The studio uses /admin on the family hostname, with its own authenticated admin session; no third hostname is needed. Do not route family traffic to the demo or seed family content into the demo image.
+The public demo and eventual family calendar must be independent deployments with separate hostnames, configuration and state. Use the apex hostname for the public introduction and demo (`/` and `/demo`), optionally a `www` alias, and a separate family subdomain. The studio uses /admin on the family hostname, with its own authenticated admin session; no third hostname is needed. Do not route family traffic to the demo or seed family content into the demo image.
 
 ## Current demo
 
@@ -8,7 +8,7 @@ The Docker image is self-contained. Run it with `Calendar__Mode=Demo` and `ASPNE
 
 The planned hosting is Azure Container Apps Consumption. The `demo.bicep` template creates only a Consumption environment and one demo app. Use a separate resource group for the demonstration, an OCI image from the project's GitHub Container Registry, managed HTTPS and a custom domain. The tag-based release workflow runs CI, builds a locked-dependency image, and scans it for high/critical vulnerabilities and secrets before pushing; after the first release, make the package public and pin the deployment to its image digest. Domain binding and managed certificate validation require the actual domain and its DNS provider. No resources or domains are created by the local build or CI.
 
-Once the Azure account and image are selected, review the template with `az deployment group what-if` using `demo.bicep` and the `image` parameter, then deploy to the dedicated demo resource group. Omit `publicOrigin` for an HTTPS test deployment at the generated Container Apps hostname; supply it when the custom domain is selected. The template outputs the default hostname and DNS verification ID. `/healthz` works on the generated hostname while the UI enforces the chosen custom host. Bind the custom domain and managed TLS certificate using the [Azure Container Apps custom-domain instructions](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates). Confirm HTTPS, cookie persistence and the demo smoke test using the final domain.
+Once the Azure account and image are selected, review the template with `az deployment group what-if` using `demo.bicep` and the `image` parameter, then deploy to the dedicated demo resource group. Omit `publicOrigin` for an HTTPS test deployment at the generated Container Apps hostname; supply it when the custom domain is selected. The template outputs the default hostname and DNS verification ID. `/healthz` works on the generated hostname while the UI enforces the chosen custom host. Bind the custom domain and managed TLS certificate using the [Azure Container Apps custom-domain instructions](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates). For the apex add an A record for the environment IP and the `asuid` TXT record; for subdomains add a direct CNAME to the generated Container Apps hostname and an `asuid.<subdomain>` TXT record. Bind the apex with HTTP validation and aliases with CNAME validation. After both certificates are active, set `Calendar__PublicOrigin` to the apex and `Calendar__RedirectHosts` to a comma-separated list of public alias hostnames (e.g. `www.example.com`); safe page GET/HEAD requests redirect permanently to the canonical HTTPS host. API calls and mutations on aliases are not accepted. Confirm HTTPS, cookie persistence and the demo smoke test using the final domain.
 
 For temporary private-image testing, pass `registryServer` and `registryIdentityResourceId` for an existing Azure Container Registry and user-assigned identity with AcrPull access. Public images don't need these parameters.
 
@@ -19,6 +19,10 @@ The demo template disables persistent application log storage by setting the env
 ## Private family deployment (foundation; not yet launch-ready)
 
 Private mode now supports Blob-backed accounts, hashed single-use email links, separate recipient/admin sessions, persistent progress, test clocks/reset, gift ownership, email-gated blocks, the visual Calendar studio, validated draft/publish, and authorized private photo/gallery access. Gift email, in-app daily reminders and compatible browser Web Push are implemented; real provider/device checks and the production deployment template remain outstanding. Use a separate resource group, HTTPS domain, and storage account. The eventual private deployment uses one warm app replica and a lightweight in-process reminder service, not a separate scheduled job or Table Storage.
+
+### Reserve a family hostname before email is ready
+
+A dedicated app may use `Calendar__Mode=Setup` to serve a non-indexed holding page and health check. This mode initializes no calendar APIs, account or storage services, and cannot send mail. It is not a real family calendar; configure the private storage account, bootstrap administrator, verified sender and Resend key as an Azure secret, then switch to `Private` only when the real configuration is ready. Set the exact HTTPS family origin.
 
 ### Private app runtime configuration
 

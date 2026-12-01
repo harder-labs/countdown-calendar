@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="Countdown.Api/Countdown.Api.csproj" />
-  <Project Path="Countdown.Core/Countdown.Core.csproj" />
-  <Project Path="Countdown.Tests/Countdown.Tests.csproj" />
-</Solution>

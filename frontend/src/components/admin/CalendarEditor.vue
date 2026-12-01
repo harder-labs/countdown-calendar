@@ -165,7 +165,7 @@ async function loadProgress() {
 function exportDraft() {
   if(!draft.value)return
   const url=URL.createObjectURL(new Blob([JSON.stringify(draft.value,null,2)],{type:'application/json'}))
-  const link=document.createElement('a');link.href=url;link.download='countdown-private-draft-'+props.year+'.json';link.click();URL.revokeObjectURL(url)
+  const link=document.createElement('a');link.href=url;link.download='daydropcal-private-draft-'+props.year+'.json';link.click();URL.revokeObjectURL(url)
 }
 async function importDraft(event:Event) {
   const input=event.target as HTMLInputElement; const file=input.files?.[0];input.value=''

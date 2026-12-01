@@ -14,7 +14,7 @@ async function send() {
 }
 </script>
 <template>
-  <div class="day-hero"><p class="eyebrow">Welcome to Countdown Calendar</p><h1>{{ admin ? 'Administrator sign in' : 'Sign in' }}</h1></div>
+  <div class="day-hero"><p class="eyebrow">Welcome to DayDropCal</p><h1>{{ admin ? 'Administrator sign in' : 'Sign in' }}</h1></div>
   <section class="story">
     <article class="block">
       <h2>{{ sent ? 'Check your inbox' : 'A little magic to get started' }}</h2>

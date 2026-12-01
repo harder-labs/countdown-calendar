@@ -67,7 +67,7 @@ nunit-*.xml
 # Frontend and generated web assets
 node_modules/
 frontend/dist/
-backend/Countdown.Api/wwwroot/
+backend/DayDropCal.Api/wwwroot/
 *.tsbuildinfo
 
 # Local browser test artifacts and compiled infrastructure templates

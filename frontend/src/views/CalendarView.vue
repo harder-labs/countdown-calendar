@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, request, errorMessage, type Calendar, type Profile } from '../api'
+import BrochureView from './BrochureView.vue'
 const route = useRoute(); const router = useRouter()
 const calendar = ref<Calendar>(); const profile = ref<Profile>(); const error = ref(''); const loading = ref(false)
 const count = computed(() => calendar.value?.items.filter(i => i.state === 'opened').length ?? 0)
@@ -9,7 +10,11 @@ const today = computed(() => Number(calendar.value?.localDate.slice(-2)))
 async function load() {
   if (loading.value) return
   loading.value = true; error.value = ''
-  try { profile.value = await request<Profile>('/me'); calendar.value = await request<Calendar>(`/years/${route.params.year ?? profile.value.year}/calendar`) }
+  try {
+    profile.value = await request<Profile>('/me')
+    if (route.path !== '/' || profile.value.mode !== 'demo')
+      calendar.value = await request<Calendar>(`/years/${route.params.year ?? profile.value.year}/calendar`)
+  }
   catch (e) { if (e instanceof ApiError && e.status === 401) await router.replace({ path: '/login', query: { returnPath: route.path } }); else error.value = errorMessage(e) } finally { loading.value = false }
 }
 function resume() { if (document.visibilityState === 'visible') void load() }
@@ -17,6 +22,8 @@ onMounted(() => { void load(); document.addEventListener('visibilitychange', res
 onUnmounted(() => document.removeEventListener('visibilitychange', resume))
 </script>
 <template>
+  <BrochureView v-if="route.path === '/' && profile?.mode === 'demo'" />
+  <template v-else>
   <div class="hero">
     <div class="ornament" aria-hidden="true">✳</div>
     <p class="eyebrow">A little joy behind every door</p>
@@ -43,5 +50,6 @@ onUnmounted(() => document.removeEventListener('visibilitychange', resume))
       </component>
     </section>
     <p class="calendar-note">New doors open at midnight. Opened doors can be revisited anytime during the season.</p>
+  </template>
   </template>
 </template>
