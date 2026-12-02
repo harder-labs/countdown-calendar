@@ -90,7 +90,27 @@ async function testDemo() {
     if (response.request().method() === 'POST' && /\/api\/years\/2026\/days\/\d+\/open$/.test(new URL(response.url()).pathname))
       openStatuses.push(response.status())
   })
+  const hydrationErrors = []
+  const marketingConsoleErrors = []
+  const recordMarketingConsole = message => {
+    if (message.type() === 'error') marketingConsoleErrors.push(message.text())
+    if (/hydrat/i.test(message.text()) && ['error','warning'].includes(message.type())) hydrationErrors.push(message.text())
+  }
+  page.on('console', recordMarketingConsole)
+  const marketingApi = []
+  const recordMarketingApi = request => { if (new URL(request.url()).pathname.startsWith('/api/')) marketingApi.push(request.url()) }
+  page.on('request', recordMarketingApi)
+  // Content must be readable even when scripts are disabled.
+  const crawler = await browser.newContext({ javaScriptEnabled: false })
+  const raw = await crawler.newPage()
+  for (const [path, heading] of [['/', 'A little joy. Every day.'], ['/setup', 'Set up your own DayDropCal instance'], ['/create-calendar', 'Create your first calendar'], ['/content-types', 'Content types and ideas']]) {
+    await raw.goto(url(demo, path))
+    await raw.getByRole('heading', { name: heading, exact: true }).waitFor()
+    assert.ok(await raw.locator('meta[property="og:description"]').getAttribute('content'))
+  }
+  await crawler.close()
   await page.goto(demo)
+  await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
   await page.getByRole('heading', { name: 'A little joy. Every day.' }).waitFor()
   const animations = page.locator('.demo-animation')
   assert.equal(await animations.count(), 2)
@@ -102,6 +122,7 @@ async function testDemo() {
   }
   for (const [path, heading] of [['setup', 'Set up your own DayDropCal instance'], ['create-calendar', 'Create your first calendar'], ['content-types', 'Content types and ideas']]) {
     await page.goto(url(demo, '/' + path))
+    await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
     await page.getByRole('heading', { name: heading, exact: true }).waitFor()
     if (path === 'content-types') assert.equal(await page.locator('.guide-content img').count(), 10)
     for (const img of await page.locator('.guide-content img').all()) {
@@ -109,8 +130,27 @@ async function testDemo() {
       await img.evaluate(img => img.decode())
     }
   }
-  await page.goto(demo)
+  // Public navigation remains SPA navigation after hydration and has
+  // route-specific metadata. A reload after service-worker installation must
+  // still get prerendered HTML, not a cached empty shell.
+  await page.evaluate(() => { window.__publicNavigationCheck = true })
+  await page.locator('.public-nav').first().getByRole('link', {name:'Home',exact:true}).click()
   await page.getByRole('heading', { name: 'A little joy. Every day.' }).waitFor()
+  assert.equal(await page.evaluate(() => window.__publicNavigationCheck),true)
+  await page.getByRole('link',{name:/Explore content types/}).click()
+  await page.getByRole('heading',{name:'Content types and ideas',exact:true}).waitFor()
+  assert.ok((await page.title()).includes('Content Types'))
+  assert.equal(await page.evaluate(() => window.__publicNavigationCheck),true)
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+  await page.reload()
+  await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
+  await page.locator('.public-nav').first().getByRole('link',{name:'Home',exact:true}).click()
+  await page.getByRole('heading',{name:'A little joy. Every day.'}).waitFor()
+  assert.deepEqual(hydrationErrors,[])
+  assert.deepEqual(marketingConsoleErrors,[])
+  assert.deepEqual(marketingApi,[])
+  page.off('console',recordMarketingConsole)
+  page.off('request',recordMarketingApi)
   await page.getByRole('link', { name: 'Try the live demo' }).click()
   await page.waitForURL('**/demo')
   await page.getByRole('link', { name: 'December 1, available' }).waitFor()

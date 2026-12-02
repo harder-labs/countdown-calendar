@@ -366,7 +366,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests to .NET. For installation and service worker testing, use the production build via Docker rather than the development server.
+Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests to .NET. For static public HTML, installation and service worker testing, use the production build via Docker rather than the development server.
 
 ## Validate changes
 
@@ -423,6 +423,9 @@ Choose a recipient and day and assemble ordered blocks using the visual editor. 
 Save drafts without publishing (ordinary saves send only edited doors and changed gift assignments); preview gates using simulated completed challenges/email sends (no real messages or progress changes). Publish checks all authored items, references, gift ownership, uploaded media, draft/publication versions and frozen days. Empty days can be filled and published later. Previously available live days with published content and opened test days cannot be changed. A test calendar can be reset for further experiments. Private JSON import/export contains content and gift assignments, not image bytes; keep exports local/private and use the same media storage when importing.
 
 ## How it works
+
+The public homepage and informational guides (`/`, `/setup`, `/create-calendar`, and `/content-types`) are static HTML generated at build time by Vite and Vue's renderer. Their complete content, page titles, descriptions, canonical URLs and Open Graph metadata are present without JavaScript or an API connection. Vue hydrates the prebuilt markup for interactive walkthroughs and SPA navigation. The production ASP.NET container serves the files directly, alongside a sitemap and robots.txt. No Node.js server or runtime SSR is required. The private calendar and interactive demo continue to use the application shell and authorized APIs, with private instances excluded from indexing.
+
 
 - `frontend/` — Vue routes, calendar/story views, lazy-loaded visual admin studio, installable web app shell. The service worker caches only public app assets, never API responses.
 - `backend/DayDropCal.Core/` — typed content definitions, season validation, date availability, challenge rules and explicit safe projections.

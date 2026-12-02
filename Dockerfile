@@ -3,6 +3,7 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/scripts/prerender.mjs ./scripts/prerender.mjs
 COPY frontend/src ./src
 COPY frontend/public ./public
 RUN npm run build

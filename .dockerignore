@@ -6,6 +6,8 @@
 !frontend/index.html
 !frontend/tsconfig.json
 !frontend/vite.config.ts
+!frontend/scripts/
+!frontend/scripts/prerender.mjs
 !frontend/src/
 !frontend/src/**
 !frontend/public/
@@ -30,6 +32,7 @@
 **/obj/
 **/node_modules/
 **/dist/
+**/.ssg/
 **/wwwroot/
 **/.env*
 **/appsettings*.json

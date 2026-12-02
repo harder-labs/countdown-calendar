@@ -2,8 +2,8 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
-  plugins: [vue(), VitePWA({
+export default defineConfig(({ isSsrBuild }) => ({
+  plugins: [vue(), ...(!isSsrBuild ? [VitePWA({
     strategies: 'injectManifest', srcDir: 'src', filename: 'sw.ts', registerType: 'prompt',
     manifest: {
       id: '/', name: 'DayDropCal', short_name: 'DayDropCal', description: 'A little joy behind every door.',
@@ -15,6 +15,6 @@ export default defineConfig({
     },
     includeAssets: ['apple-touch-icon.png'],
     injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'] }
-  })],
+  })] : [])],
   server: { proxy: { '/api': 'http://localhost:5080', '/healthz': 'http://localhost:5080' } },
-})
+}))

@@ -149,32 +149,57 @@ if (isSetup)
     app.Run();
     return;
 }
+// Prerendered files are served only through the explicitly mapped public
+// routes, not as an alternate set of URLs on private family deployments.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/public-pages", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = 404;
+        return;
+    }
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = ctx.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "no-cache"
 });
 app.UseRateLimiter();
+var appShell = isDemo ? "public-pages/app.html" : "index.html";
 if (isDemo)
 {
     app.MapDemo(publicOrigin);
-    app.MapFallbackToFile("/demo", "index.html");
-    app.MapFallbackToFile("/setup", "index.html");
-    app.MapFallbackToFile("/create-calendar", "index.html");
-    app.MapFallbackToFile("/content-types", "index.html");
+    // Static HTML is produced once by Vite/Vue during the build. No database,
+    // JavaScript execution, or server-side rendering is needed per request.
+    var publicDirectory = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "public-pages");
+    foreach (var (route, file) in new[] { ("/", "home.html"), ("/setup", "setup.html"),
+        ("/create-calendar", "create-calendar.html"), ("/content-types", "content-types.html") })
+    {
+        var filePath = Path.Combine(publicDirectory, file);
+        app.MapMethods(route, ["GET", "HEAD"], (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.File(filePath, "text/html; charset=utf-8");
+        });
+    }
+    app.MapMethods("/robots.txt", ["GET", "HEAD"], () => Results.File(Path.Combine(publicDirectory, "robots.txt"), "text/plain; charset=utf-8"));
+    app.MapMethods("/sitemap.xml", ["GET", "HEAD"], () => Results.File(Path.Combine(publicDirectory, "sitemap.xml"), "application/xml; charset=utf-8"));
+    app.MapFallbackToFile("/demo", appShell);
 }
 else
 {
     await app.Services.GetRequiredService<PrivateAccounts>().InitializeAsync();
     app.MapPrivateCalendar();
+    app.MapMethods("/robots.txt", ["GET", "HEAD"], () => Results.Text("User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8"));
 }
-app.MapFallbackToFile("/years/{year:int}", "index.html");
-app.MapFallbackToFile("/years/{year:int}/days/{day:int}", "index.html");
-app.MapFallbackToFile("/settings", "index.html");
-app.MapFallbackToFile("/login", "index.html");
-app.MapFallbackToFile("/auth/confirm", "index.html");
-app.MapFallbackToFile("/admin", "index.html");
-app.MapFallbackToFile("/admin/login", "index.html");
+app.MapFallbackToFile("/years/{year:int}", appShell);
+app.MapFallbackToFile("/years/{year:int}/days/{day:int}", appShell);
+app.MapFallbackToFile("/settings", appShell);
+app.MapFallbackToFile("/login", appShell);
+app.MapFallbackToFile("/auth/confirm", appShell);
+app.MapFallbackToFile("/admin", appShell);
+app.MapFallbackToFile("/admin/login", appShell);
 app.Run();
 
 public partial class Program { }

@@ -85,6 +85,7 @@ local.settings.json
 # Frontend and generated web assets
 node_modules/
 frontend/dist/
+frontend/.ssg/
 backend/DayDropCal.Api/wwwroot/
 *.tsbuildinfo
 

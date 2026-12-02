@@ -1,5 +1,6 @@
 """Exercise the public fictional demo via its documented HTTP API."""
 import json
+from html.parser import HTMLParser
 import sys
 import time
 import uuid
@@ -43,10 +44,51 @@ for _ in range(30):
 else:
     raise RuntimeError('Demo server did not become ready')
 
-assert b'DayDropCal' in call('/')
-assert b'DayDropCal' in call('/demo')
-for guide in ('/setup', '/create-calendar', '/content-types'):
-    assert b'DayDropCal' in call(guide)
+# No JavaScript, API calls, or browser are needed to read these pages.
+class PublicMetadata(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.meta = {}
+        self.canonical = None
+        self.title = ''
+        self.in_title = False
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'meta':
+            self.meta[attrs.get('property') or attrs.get('name')] = attrs.get('content')
+        if tag == 'link' and attrs.get('rel') == 'canonical':
+            self.canonical = attrs.get('href')
+        if tag == 'title':
+            self.in_title = True
+    def handle_endtag(self, tag):
+        if tag == 'title':
+            self.in_title = False
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+
+titles = set()
+for path, headings in {
+    '/': ('A little joy.', 'Make it personal', 'Make every door your own.'),
+    '/setup': ('Set up your own DayDropCal instance', 'Configure sending email', 'Create private storage'),
+    '/create-calendar': ('Create your first calendar', 'Add a recipient', 'Preview, save, and publish'),
+    '/content-types': ('Content types and ideas', 'Photo slideshow', 'Trivia question', 'Gift card or code', 'Email surprise'),
+}.items():
+    html = call(path).decode('utf-8')
+    assert 'data-prerendered' in html and '<h1' in html and all(heading in html for heading in headings), path
+    page = PublicMetadata()
+    page.feed(html)
+    assert page.title not in titles and page.title != 'DayDropCal', path
+    titles.add(page.title)
+    assert page.meta['robots'] == 'index, follow', path
+    assert page.meta['description'] and page.meta['og:description'] == page.meta['description'], path
+    assert page.meta['og:title'] == page.title and page.meta['og:type'] == 'website', path
+    assert page.canonical == page.meta['og:url'] == 'https://daydropcal.com' + path, path
+    assert page.meta['og:image'].startswith('https://daydropcal.com/'), path
+assert b'data-prerendered' not in call('/demo')
+assert b'Sitemap: https://daydropcal.com/sitemap.xml' in call('/robots.txt')
+assert b'https://daydropcal.com/content-types' in call('/sitemap.xml')
+call('/public-pages/home.html', expected=404)
 assert call('/guide-assets/type-message.webp').startswith(b'RIFF')
 assert call('/guide-assets/calendar-tour.gif').startswith(b'GIF')
 assert call('/guide-assets/admin-tour.gif').startswith(b'GIF')

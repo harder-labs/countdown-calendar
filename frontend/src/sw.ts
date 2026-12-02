@@ -10,10 +10,18 @@ self.addEventListener('message', event => {
 })
 clientsClaim()
 cleanupOutdatedCaches()
-precacheAndRoute(self.__WB_MANIFEST)
+precacheAndRoute(self.__WB_MANIFEST, { directoryIndex: '', cleanURLs: false })
 // Cache only public app-shell assets; no API responses or private media.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-  allowlist: [/^\/(?:\?.*)?$/, /^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:demo|setup|create-calendar|content-types|settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
+const appShell = createHandlerBoundToURL('/index.html')
+// The root can be a static public home page or a private calendar. Prefer the
+// network response; use the app shell only if offline. Never replace public
+// informational routes with the empty shell after a service worker activates.
+registerRoute(new NavigationRoute(async options => {
+  try { return await fetch(options.request) }
+  catch { return await appShell(options) }
+}, { allowlist: [/^\/(?:\?.*)?$/] }))
+registerRoute(new NavigationRoute(appShell, {
+  allowlist: [/^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:demo|settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
 }))
 
 self.addEventListener('push', event => {

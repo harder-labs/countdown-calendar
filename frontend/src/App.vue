@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { registerSW } from 'virtual:pwa-register'
-
-const updateAvailable = ref(false)
-const updateSW = import.meta.env.PROD ? registerSW({
-  immediate: true,
-  onNeedRefresh() { updateAvailable.value = true }
-}) : undefined
+import { inject, ref } from 'vue'
+const updateAvailable = inject('updateAvailable', ref(false))
+const updateSW = inject<() => void>('updateSW', () => {})
 </script>
 <template>
   <div class="shell">
@@ -14,7 +9,7 @@ const updateSW = import.meta.env.PROD ? registerSW({
       <RouterLink to="/" class="wordmark"><img src="/icon-192.png" alt="" width="48" height="48"/><span>Day <span class="wordmark-accent">Drop Cal</span></span></RouterLink>
       <RouterLink to="/settings" class="settings" aria-label="Settings and installation">⚙ <span>Settings</span></RouterLink>
     </header>
-    <div v-if="updateAvailable" class="notice" role="status">An update is ready. Finish your activity, then <button class="primary" @click="updateSW?.(true)">Update calendar</button></div>
+    <div v-if="updateAvailable" class="notice" role="status">An update is ready. Finish your activity, then <button class="primary" @click="updateSW?.()">Update calendar</button></div>
     <main id="main"><RouterView :key="$route.fullPath" /></main>
     <footer>Made for moments that matter. <span>✦</span> <a href="https://github.com/harder-labs/daydropcal">Open source</a></footer>
   </div>
