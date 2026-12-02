@@ -371,9 +371,56 @@ public sealed class PrivateIntegrationTests
             var manualEmail = await (await Post(bob, day + "/emails/mail/send", null)).Content.ReadAsStringAsync(ct);
             Assert.Contains("Bob-after-email", manualEmail);
             Assert.DoesNotContain("ALICE-FICTIONAL", manualEmail);
+            // Saved poll selections are visible only to administrators; practice
+            // votes remain separate and disappear when practice progress resets.
+            const string pollResults = "/api/admin/poll-results";
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync(pollResults, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync(pollResults, ct)).StatusCode);
+            var pendingPoll = Assert.Single((await Json(await admin.GetAsync(pollResults, ct))).EnumerateArray());
+            Assert.Equal("Favorite winter snack?", pendingPoll.GetProperty("prompt").GetString());
+            Assert.False(pendingPoll.GetProperty("responses")[0].TryGetProperty("choiceIndex", out var pendingChoice) && pendingChoice.ValueKind != JsonValueKind.Null);
+            Assert.Equal(HttpStatusCode.OK, (await Post(alice, day + "/challenges/poll/attempts", new { requestId = Guid.NewGuid(), choiceId = "cocoa" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(bob, day + "/challenges/poll/attempts", new { requestId = Guid.NewGuid(), choiceId = "tea" })).StatusCode);
+            // A second submission must not change the original vote.
+            Assert.Equal(HttpStatusCode.OK, (await Post(alice, day + "/challenges/poll/attempts", new { requestId = Guid.NewGuid(), choiceId = "tea" })).StatusCode);
+            var pollResponse = await coAdmin.GetAsync(pollResults, ct);
+            Assert.Equal("no-store", pollResponse.Headers.CacheControl?.ToString());
+            var livePoll = Assert.Single((await Json(pollResponse)).EnumerateArray());
+            Assert.False(livePoll.GetProperty("isPractice").GetBoolean());
+            Assert.Equal(1, livePoll.GetProperty("responses")[0].GetProperty("choiceIndex").GetInt32());
+            var withPractice = await Json(await admin.GetAsync(pollResults + "?includePractice=true", ct));
+            Assert.Equal(2, withPractice.GetArrayLength());
+            Assert.Equal(0, withPractice[1].GetProperty("responses")[0].GetProperty("choiceIndex").GetInt32());
+            Assert.DoesNotContain("ALICE-FICTIONAL", withPractice.GetRawText());
+            Assert.DoesNotContain("@example.test", withPractice.GetRawText());
+
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/reset", null)).StatusCode);
             Assert.Equal("available", (await Json(await bob.GetAsync(day, ct))).GetProperty("state").GetString());
             Assert.Equal("opened", (await Json(await alice.GetAsync(day, ct))).GetProperty("state").GetString());
+
+            var resetPolls = await Json(await admin.GetAsync(pollResults + "?includePractice=true", ct));
+            Assert.False(resetPolls[1].GetProperty("responses")[0].TryGetProperty("choiceIndex", out var resetChoice) && resetChoice.ValueKind != JsonValueKind.Null);
+
+            // A copied poll with fresh block and choice IDs is counted together
+            // with the original. Only published polls, not draft edits, count.
+            var third = await Json(await Post(admin, "/api/admin/recipients", new { email = "carol@example.test", displayName = "Carol", timeZone = "UTC" }));
+            var thirdId = third.GetProperty("id").GetString()!;
+            var thirdDays = Enumerable.Range(1, 24).ToDictionary(n => new DateOnly(2026, 12, n), n => new DayDefinition([]));
+            thirdDays[new DateOnly(2026, 12, 3)] = new([new PollDefinition("copied-poll", null, "Favorite winter snack?", [new("new-tea", "Tea"), new("new-cocoa", "Cocoa")])]);
+            var publishedNow = (await content.Published(ct))!.Content;
+            var thirdPublication = publishedNow with { Season = publishedNow.Season with { Calendars = [..publishedNow.Season.Calendars, new CalendarDefinition(thirdId, thirdDays)] } };
+            var beforeThird = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var thirdSaved = await Json(await Put(admin, "/api/admin/season/draft", new { content = thirdPublication, revision = beforeThird.GetProperty("revision").GetString() }));
+            Assert.Single((await Json(await admin.GetAsync(pollResults, ct)))[0].GetProperty("responses").EnumerateArray());
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision = thirdSaved.GetProperty("revision").GetString(), publishedRevision = beforeThird.GetProperty("publishedRevision").GetString() })).StatusCode);
+            var carol = factory.CreateClient();
+            await RequestLink(carol, "carol@example.test", "recipient");
+            Assert.Equal(HttpStatusCode.OK, (await Post(carol, "/api/auth/exchange", new { token = Token(mailbox, "carol@example.test"), purpose = "recipient" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(carol, day + "/open", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post(carol, day + "/challenges/copied-poll/attempts", new { requestId = Guid.NewGuid(), choiceId = "new-tea" })).StatusCode);
+            var combined = Assert.Single((await Json(await admin.GetAsync(pollResults, ct))).EnumerateArray());
+            Assert.Equal(new[] { 0, 1 }, combined.GetProperty("responses").EnumerateArray().Select(r => r.GetProperty("choiceIndex").GetInt32()).Order().ToArray());
+            Assert.Equal(new[] { "Alice", "Carol" }, combined.GetProperty("responses").EnumerateArray().Select(r => r.GetProperty("displayName").GetString()).Order().ToArray());
 
             var ownerSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
             var ownerRevision = ownerSnapshot.GetProperty("revision").GetString();
@@ -454,7 +501,8 @@ public sealed class PrivateIntegrationTests
             new EmailDefinition("mail", "puzzle", "Fictional message", "Only test mail"),
             new MessageDefinition("after", "mail", name + "-after-email"),
             new VideoDefinition("video", "puzzle", "Fictional video", "https://example.test/clip.mp4", true),
-            new RevealDefinition("video-reward", "video", name + "-after-video")]);
+            new RevealDefinition("video-reward", "video", name + "-after-video"),
+            new PollDefinition("poll", null, "Favorite winter snack?", [new("tea", "Tea"), new("cocoa", "Cocoa")])]);
         if (mediaId is not null)
         {
             var day = days[new DateOnly(2026, 12, 3)];

@@ -5,6 +5,7 @@ import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
 import InvitationDialog from '../components/admin/InvitationDialog.vue'
 import WelcomeEditor from '../components/admin/WelcomeEditor.vue'
+import PollResults from '../components/admin/PollResults.vue'
 import AdministratorEditor from '../components/admin/AdministratorEditor.vue'
 import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
 import { bindAdminSession, clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
@@ -13,7 +14,7 @@ interface Recipient {
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number; profileRevision: number
 }
 const router = useRouter()
-type AdminTab = 'calendar'|'recipients'|'welcome'|'administrators'|'mail'
+type AdminTab = 'calendar'|'recipients'|'welcome'|'polls'|'administrators'|'mail'
 const studioVisited=ref(false)
 const ready = ref(false); const year = ref(2026); const tab = ref<AdminTab>('calendar')
 const editor = ref<InstanceType<typeof CalendarEditor>>()
@@ -47,7 +48,7 @@ async function load() {
     recipients.value = await request<Recipient[]>('/admin/recipients')
     if (!ready.value) {
       const remembered = readAdminSession<AdminTab>('tab')
-      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'welcome' || remembered === 'administrators' && isOwner.value || remembered === 'mail' && preview.value && isOwner.value) tab.value = remembered
+      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'welcome' || remembered === 'polls' || remembered === 'administrators' && isOwner.value || remembered === 'mail' && preview.value && isOwner.value) tab.value = remembered
       if (tab.value === 'mail') void loadMail()
     }
     if (tab.value === 'calendar') studioVisited.value = true
@@ -117,9 +118,10 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
-    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button class="primary" :aria-pressed="tab==='welcome'" @click="tab='welcome'">Welcome page</button><button v-if="isOwner" class="primary" :aria-pressed="tab==='administrators'" @click="tab='administrators'">Administrators</button><button v-if="preview && isOwner" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
+    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button class="primary" :aria-pressed="tab==='welcome'" @click="tab='welcome'">Welcome page</button><button class="primary" :aria-pressed="tab==='polls'" @click="tab='polls'">Poll results</button><button v-if="isOwner" class="primary" :aria-pressed="tab==='administrators'" @click="tab='administrators'">Administrators</button><button v-if="preview && isOwner" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
     <CalendarEditor v-if="ready && studioVisited" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
     <AdministratorEditor v-if="tab==='administrators' && ready && isOwner" @unauthorized="router.replace('/admin/login')"/>
+    <PollResults v-if="tab==='polls' && ready" @unauthorized="router.replace('/admin/login')"/>
     <WelcomeEditor v-if="tab==='welcome' && ready" @unauthorized="router.replace('/admin/login')"/>
     <template v-if="tab==='mail' && isOwner">
       <article class="block"><h2>Fictional preview mailbox</h2><p>Only the calendar owner can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>

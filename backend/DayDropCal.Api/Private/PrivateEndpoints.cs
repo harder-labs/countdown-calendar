@@ -173,6 +173,8 @@ public static class PrivateEndpoints
         admin.MapGet("/recipients/{id}/progress", async (string id, bool? summary, HttpContext c) =>
             await accounts.FindRecipient(id, c.RequestAborted) is { } account
                 ? Results.Ok(await calendars.AdminProgress(account, c.RequestAborted, summary == true)) : Results.NotFound());
+        admin.MapGet("/poll-results", async (bool? includePractice, HttpContext c) =>
+            Results.Ok(await calendars.AdminPollResults(includePractice == true, c.RequestAborted)));
         admin.MapGet("/season/versions", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Versions(c.RequestAborted))));
         admin.MapGet("/season/draft", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Draft(c.RequestAborted))));
         admin.MapPut("/season/draft", async (SaveDraftRequest input, HttpContext c) =>

@@ -46,7 +46,7 @@ Ask a question with two to ten choices and choose the correct answer. Set the ma
 
 ## Poll
 
-Offer two to ten choices and let the recipient select a preference. There is no wrong answer. Completing the poll unlocks any items that depend on it. Use it to choose a favorite photo, meal, activity, or a movie for family night.
+Offer two to ten choices and let the recipient select a preference. There is no wrong answer. Completing the poll unlocks any items that depend on it. Use it to choose a favorite photo, meal, activity, or a movie for family night. In the administration dashboard, open **Poll results** to see individual answers and vote totals for matching published polls on the same day. Practice calendars are excluded by default.
 
 ![A poll after the winter slideshow](/guide-assets/type-poll.webp)
 

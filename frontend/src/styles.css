@@ -761,3 +761,12 @@ footer span {
 .administrator-list { display:grid; gap:10px; margin:18px 0; }
 .administrator-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; border:1px solid #b8c5af; border-radius:10px; padding:12px; overflow-wrap:anywhere; }
 .administrator-row > div { min-width:0; flex:1 1 160px; }
+
+/* Poll results are readable without a chart or horizontal scrolling. */
+.poll-controls { justify-content: space-between; margin: 12px 0; }
+.poll-totals, .poll-responses { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 12px; }
+.poll-choice, .poll-responses li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; overflow-wrap: anywhere; }
+.poll-choice strong { white-space: nowrap; }
+.poll-bar { height: 8px; border-radius: 8px; background: #e0d8c4; overflow: hidden; margin-top: 6px; }
+.poll-bar > div { height: 100%; background: #22604e; border-radius: inherit; }
+.poll-responses li { border-bottom: 1px solid #d8ceba; padding-bottom: 8px; }

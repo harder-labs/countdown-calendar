@@ -1,14 +1,17 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using DayDropCal.Core;
 
 namespace DayDropCal.Api.Private;
 
 public sealed record PrivateCalendarDay(int Year, int Day, string State, IReadOnlyList<VisibleBlock> Blocks, string Mode = "private");
 public sealed record PrivateDayContext(Account Account, int Year, int Day, DayDefinition Definition, string ProgressKey, Dictionary<string, GiftAssignment> Gifts);
+public sealed record PollResponse(string RecipientId, string DisplayName, int? ChoiceIndex);
+public sealed record PollResults(int Day, string Prompt, string[] Choices, bool IsPractice, List<PollResponse> Responses);
 public sealed record EmailDelivery(string State, string Claim, DateTimeOffset LeaseUntil, int Attempts);
 
-public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content, PrivateMedia media, PrivateOptions options, TimeProvider time, IEmailSender sender, DeliveryCoordinator deliveries)
+public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time, IEmailSender sender, DeliveryCoordinator deliveries)
 {
     public DateOnly LocalDate(Account account) => Availability.LocalDate(
         account.IsTest && account.TestNow is { } simulated ? simulated : time.GetUtcNow(),
@@ -47,6 +50,51 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         }));
         return summary ? new { account.Id, year = options.Year, openedDays = days.Count(d=>d.opened), completedChallenges = days.Sum(d=>d.completedChallenges), sentEmails = days.Sum(d=>d.sentEmails) }
             : (object)new { account.Id, year = options.Year, days };
+    }
+
+    public async Task<IReadOnlyList<PollResults>> AdminPollResults(bool includePractice, CancellationToken ct)
+    {
+        var publication = await Publication(options.Year, ct);
+        if (publication is null) return [];
+
+        // Match copied polls by their published question and ordered choice labels,
+        // not block/choice IDs (which may differ between recipients). Repeated
+        // identical polls on one door remain separate by their occurrence.
+        var results = new Dictionary<(int Day, string Signature, int Occurrence, bool IsPractice), PollResults>();
+        foreach (var calendar in publication.Season.Calendars)
+        {
+            var pollDays = calendar.Days.Where(d => d.Value.Blocks.Any(b => b is PollDefinition)).ToArray();
+            if (pollDays.Length == 0) continue;
+            var account = await accounts.FindRecipient(calendar.RecipientId, ct);
+            if (account is null || account.IsTest && !includePractice) continue;
+
+            var keys = (await blobs.Keys("state", Prefix(account, options.Year), ct)).ToHashSet();
+            foreach (var (date, definition) in pollDays)
+            {
+                var key = ProgressKey(account, options.Year, date.Day);
+                var progress = keys.Contains(key) ? (await blobs.Read<DayProgress>("state", key, ct))?.Value : null;
+                var occurrences = new Dictionary<string, int>();
+                foreach (var poll in definition.Blocks.OfType<PollDefinition>())
+                {
+                    var labels = poll.Choices.Select(c => c.Label).ToArray();
+                    var signature = JsonSerializer.Serialize(new { poll.Prompt, labels });
+                    var occurrence = occurrences.GetValueOrDefault(signature);
+                    occurrences[signature] = occurrence + 1;
+                    var groupKey = (date.Day, signature, occurrence, account.IsTest);
+                    if (!results.TryGetValue(groupKey, out var group))
+                        results[groupKey] = group = new(date.Day, poll.Prompt, labels, account.IsTest, []);
+
+                    int? choiceIndex = null;
+                    if (progress?.Challenges.TryGetValue(poll.Id, out var state) == true && state.Completed)
+                    {
+                        for (var i = 0; i < poll.Choices.Count; i++)
+                            if (poll.Choices[i].Id == state.SelectedChoice) { choiceIndex = i; break; }
+                    }
+                    group.Responses.Add(new(account.Id, account.DisplayName, choiceIndex));
+                }
+            }
+        }
+        return results.Values.OrderBy(p => p.Day).ThenBy(p => p.IsPractice).ThenBy(p => p.Prompt, StringComparer.Ordinal).ToArray();
     }
 
     public async Task<PrivateDayContext?> Day(Account account, int year, int day, CancellationToken ct)

@@ -871,6 +871,47 @@ async function testInvitation(admin,page) {
   log('Invitation: personalized prefill, clickable preview, edited copy, cancel without send, and one captured email verified on mobile.')
 }
 
+async function testPollResults(admin,page) {
+  await page.setViewportSize({width:390,height:844})
+  await page.goto(url(preview,'/admin'))
+  await page.getByRole('button',{name:'Poll results',exact:true}).click()
+  await page.getByRole('heading',{name:'Poll results',exact:true}).waitFor()
+  const refresh=page.getByRole('button',{name:'Refresh results',exact:true})
+  await refresh.waitFor()
+  const defaultResults=await api(admin,preview,'/api/admin/poll-results')
+  assert.ok(defaultResults.every(p=>!p.isPractice))
+  assert.equal(await page.locator('.poll-result').count(),defaultResults.length)
+  const practice=page.getByLabel('Include practice calendars')
+  await practice.check()
+  await refresh.waitFor()
+  const all=await api(admin,preview,'/api/admin/poll-results?includePractice=true')
+  assert.ok(all.some(p=>p.isPractice),'Expected fictional practice polls from the browser matrix')
+  assert.ok(all.some(p=>p.responses.some(r=>r.choiceIndex!=null)),'Expected at least one saved fictional vote')
+  const cards=page.locator('.poll-result')
+  assert.equal(await cards.count(),all.length)
+  for(let i=0;i<all.length;i++) {
+    const poll=all[i], card=cards.nth(i)
+    assert.equal(await card.locator('h3').textContent(),poll.prompt)
+    const counts=await card.locator('.poll-choice strong').allTextContents()
+    assert.deepEqual(counts,poll.choices.map((_,index)=>{
+      const n=poll.responses.filter(r=>r.choiceIndex===index).length
+      return n+(n===1?' vote':' votes')
+    }))
+    const rows=await card.locator('.poll-responses li').allTextContents()
+    assert.deepEqual(rows,poll.responses.map(r=>r.displayName+(r.choiceIndex==null?'Not answered yet':poll.choices[r.choiceIndex])))
+  }
+  const dayFilter=page.getByLabel('Calendar day')
+  if(await dayFilter.count()) {
+    const day=all[0].day
+    await dayFilter.selectOption(String(day))
+    assert.equal(await cards.count(),all.filter(p=>p.day===day).length)
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Poll results should fit a phone screen')
+  await refresh.click()
+  await refresh.waitFor()
+  log('Poll results: default practice exclusion, saved choices, vote totals, day filter, refresh and mobile layout verified.')
+}
+
 async function testStudio(admin, page, approvedRevision) {
   if(process.env.COUNTDOWN_STUDIO !== '1') return
   const start=await api(admin,preview,'/api/admin/season/draft')
@@ -1125,7 +1166,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_MULTI_ADMIN_ONLY === '1') {
+  if(process.env.COUNTDOWN_POLLS_ONLY === '1') {
+    assert.ok(preview,'Poll results testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testPollResults(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_MULTI_ADMIN_ONLY === '1') {
     assert.ok(preview,'Concurrent administrator testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testConcurrentAdministrators(context,page)
