@@ -26,6 +26,8 @@ if command == ['account', 'show']:
     print('fake-subscription' if 'id' in args else 'Fake subscription')
 elif command == ['containerapp', 'list-usages']:
     print('1\\n1' if os.environ['FULL_QUOTA'] == '1' and 'eastus' in args else '0\\n1')
+elif command == ['provider', 'show']:
+    print('Registered')
 elif command == ['group', 'exists']:
     print('false')
 elif command == ['acr', 'build']:
@@ -50,16 +52,15 @@ elif args[:3] == ['deployment', 'group', 'show']:
             import sys
             fake_az.write_text(fake_az.read_text().replace("#!/usr/bin/env python3", "#!" + sys.executable))
             python = path / "python3"
-            python.write_text('''#!/usr/bin/env bash
-if [[ $# == 1 && $1 == - ]]; then
-  cat >/dev/null
-  [[ "$PUBLIC_IMAGE" == 1 ]] && printf 'ghcr.io/harder-labs/daydropcal@sha256:%064d\\n' 0 | tr '0' 'a'
-  exit 0
-fi
-exec "''' + sys.executable + '''" "$@"
-''')
-            # Digest should match the fake Azure assertion without changing the image repository.
-            python.write_text(python.read_text().replace("printf 'ghcr.io/harder-labs/daydropcal@sha256:%064d\\n' 0 | tr '0' 'a'", "echo 'ghcr.io/harder-labs/daydropcal@" + DIGEST + "'"))
+            python.write_text(
+                '#!/usr/bin/env bash\n'
+                'if [[ $# == 1 && $1 == - ]]; then\n'
+                '  cat >/dev/null\n'
+                '  [[ "$PUBLIC_IMAGE" == 1 ]] && echo "ghcr.io/harder-labs/daydropcal@' + DIGEST + '"\n'
+                '  exit 0\n'
+                'fi\n'
+                'exec "' + sys.executable + '" "$@"\n'
+            )
             curl = path / "curl"
             curl.write_text("#!/bin/sh\nexit 0\n")
             for executable in [fake_az, python, curl]:

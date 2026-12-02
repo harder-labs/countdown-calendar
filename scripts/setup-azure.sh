@@ -108,6 +108,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 azure() { az "$@" --subscription "$subscription" --only-show-errors; }
 [[ $(azure group exists --name "$group") == false ]] || { echo "Resource group already exists; refusing to modify it."; exit 1; }
+# New subscriptions may not have used these services before. Register only
+# the providers needed by this install, after the user has consented.
+providers=(Microsoft.App Microsoft.Storage Microsoft.ManagedIdentity)
+[[ -z $registry ]] || providers+=(Microsoft.ContainerRegistry)
+for provider in "${providers[@]}"; do
+  if [[ $(azure provider show --namespace "$provider" --query registrationState -o tsv) != Registered ]]; then
+    echo "Registering Azure service $provider..."
+    azure provider register --namespace "$provider" --wait -o none
+  fi
+done
 echo "Creating dedicated resource group..."
 azure group create -n "$group" -l "$location" -o none
 created=true
