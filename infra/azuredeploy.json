@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "2774947436302880667"
+      "templateHash": "6338282939456663003"
     }
   },
   "parameters": {
@@ -24,7 +24,7 @@
     },
     "image": {
       "type": "string",
-      "defaultValue": "ghcr.io/harder-labs/daydropcal@sha256:8287a32685b96481a826dd0acf470c49adeb391de891666d75c0dc1314f2dfa2",
+      "defaultValue": "ghcr.io/harder-labs/daydropcal@sha256:0552232f32df8f2502c6217428146dd8b8571bcec98c19db5588441fde0a8762",
       "metadata": {
         "description": "Pinned DayDropCal container image. The default requires anonymous GitHub Container Registry access."
       }
