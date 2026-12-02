@@ -217,7 +217,7 @@ After creating the recipient, review the settings in their card. **Allow this pe
 
 ### 3. Add the first surprises
 
-Open **Calendar studio**, select a recipient, and click **Create 24-day calendar**. Pick a numbered day and choose a **Content type**, then **Add item**. Add as many as you need (up to 40 per door). For example:
+Open **Calendar studio**, select a recipient, and click **Create 24-day calendar**. Use **Show progress** when you want to see how many doors, challenges and email surprises the recipient has completed. Pick a numbered day and choose a **Content type**, then **Add item**. Add as many as you need (up to 40 per door). For example:
 
 1. Message: “Remember our snowy walk?”
 2. Trivia question: “What did we build that day?”
@@ -231,7 +231,7 @@ See [all ten content types, settings and examples](https://daydropcal.com/conten
 
 ### 4. Preview, save, and publish
 
-- **Save draft** stores your edits privately. Recipients still see the last published version.
+- **Save draft** stores your edited doors and gift assignments privately without uploading the whole calendar again. Recipients still see the last published version.
 - **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
 - **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
 
@@ -420,7 +420,7 @@ Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and 
 
 Choose a recipient and day and assemble ordered blocks using the visual editor. Add messages, photos, galleries, links, trivia, polls, riddles, gifts, emails and reveal headings. Formatting controls add rich text; the preview shows the rendered result. Drag or use the move buttons to reorder, select prior-block prerequisites, copy days or whole calendars, and fill empty days with reusable content. Gift codes must be assigned independently and are never copied. The dashboard resizes uploaded photos to JPEG in-browser, removing original metadata; private Blob media is served only to an authorized administrator or a recipient who can see that exact block on an available day.
 
-Save drafts without publishing; preview gates using simulated completed challenges/email sends (no real messages or progress changes). Publish checks all authored items, references, gift ownership, uploaded media, draft/publication versions and frozen days. Empty days can be filled and published later. Previously available live days with published content and opened test days cannot be changed. A test calendar can be reset for further experiments. Private JSON import/export contains content and gift assignments, not image bytes; keep exports local/private and use the same media storage when importing.
+Save drafts without publishing (ordinary saves send only edited doors and changed gift assignments); preview gates using simulated completed challenges/email sends (no real messages or progress changes). Publish checks all authored items, references, gift ownership, uploaded media, draft/publication versions and frozen days. Empty days can be filled and published later. Previously available live days with published content and opened test days cannot be changed. A test calendar can be reset for further experiments. Private JSON import/export contains content and gift assignments, not image bytes; keep exports local/private and use the same media storage when importing.
 
 ## How it works
 

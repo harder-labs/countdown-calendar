@@ -116,14 +116,21 @@ public static class PrivateEndpoints
             await Change(() => accounts.ResetTest(id, c.RequestAborted)));
         admin.MapPost("/recipients/{id}/revoke", async (string id, EmptyRequest? _, HttpContext c) =>
             await Change(() => accounts.Revoke(id, c.RequestAborted)));
-        admin.MapGet("/recipients/{id}/progress", async (string id, HttpContext c) =>
+        admin.MapGet("/recipients/{id}/progress", async (string id, bool? summary, HttpContext c) =>
             await accounts.FindRecipient(id, c.RequestAborted) is { } account
-                ? Results.Ok(await calendars.AdminProgress(account, c.RequestAborted)) : Results.NotFound());
+                ? Results.Ok(await calendars.AdminProgress(account, c.RequestAborted, summary == true)) : Results.NotFound());
         admin.MapGet("/season/draft", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Draft(c.RequestAborted))));
         admin.MapPut("/season/draft", async (SaveDraftRequest input, HttpContext c) =>
             Results.Ok(await content.Save(input, c.RequestAborted)));
-        admin.MapPost("/season/publish", async (PublishDraftRequest input, HttpContext c) =>
-            Results.Ok(await content.Publish(input, c.RequestAborted)));
+        admin.MapPatch("/season/draft", async (PatchDraftRequest input, HttpContext c) =>
+            Results.Ok(await content.Patch(input, c.RequestAborted)));
+        admin.MapPost("/season/publish", async (PublishDraftRequest input, bool? metadataOnly, HttpContext c) =>
+        {
+            var result = await content.Publish(input, c.RequestAborted);
+            return metadataOnly == true
+                ? Results.Ok(new DraftMetadata(result.Revision, result.PublishedRevision, result.FrozenDays))
+                : Results.Ok(result);
+        });
         admin.MapPost("/season/preview", async (PreviewRequest input, HttpContext c) =>
             await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound());
         admin.MapPost("/media", (Func<HttpContext, Task<IResult>>)(async c =>

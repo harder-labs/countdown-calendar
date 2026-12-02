@@ -23,7 +23,7 @@ After creating the recipient, review the settings in their card. **Allow this pe
 
 ## 3. Add the first surprises
 
-Open **Calendar studio**, select a recipient, and click **Create 24-day calendar**. Pick a numbered day and choose a **Content type**, then **Add item**. Add as many as you need (up to 40 per door). For example:
+Open **Calendar studio**, select a recipient, and click **Create 24-day calendar**. Use **Show progress** when you want to see how many doors, challenges and email surprises the recipient has completed. Pick a numbered day and choose a **Content type**, then **Add item**. Add as many as you need (up to 40 per door). For example:
 
 1. Message: “Remember our snowy walk?”
 2. Trivia question: “What did we build that day?”
@@ -37,7 +37,7 @@ See [all ten content types, settings and examples](/content-types).
 
 ## 4. Preview, save, and publish
 
-- **Save draft** stores your edits privately. Recipients still see the last published version.
+- **Save draft** stores your edited doors and gift assignments privately without uploading the whole calendar again. Recipients still see the last published version.
 - **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
 - **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
 

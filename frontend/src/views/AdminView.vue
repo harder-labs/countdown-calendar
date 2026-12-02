@@ -11,6 +11,7 @@ interface Recipient {
 }
 const router = useRouter()
 type AdminTab = 'calendar'|'recipients'|'mail'
+const studioVisited=ref(false)
 const ready = ref(false); const year = ref(2026); const tab = ref<AdminTab>('calendar')
 const editor = ref<InstanceType<typeof CalendarEditor>>()
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
@@ -39,17 +40,23 @@ async function load() {
       if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'mail' && preview.value) tab.value = remembered
       if (tab.value === 'mail') void loadMail()
     }
+    if (tab.value === 'calendar') studioVisited.value = true
     ready.value = true
     for (const a of recipients.value) clocks[a.id] = a.testNow?.slice(0, 16) ?? ''
   } catch (e) { handle(e) } finally { loading.value = false }
 }
-async function act(fn: () => Promise<unknown>, msg: string) {
+async function act(fn: () => Promise<Recipient>, msg: string) {
   if (busy.value) return
   busy.value = true; error.value = ''; feedback.value = ''
   const originalTab = tab.value
   try {
-    await fn(); await load()
-    if (tab.value === originalTab && !error.value) feedback.value = msg
+    const updated = await fn()
+    const index = recipients.value.findIndex(a => a.id === updated.id)
+    // The mutation already returns the updated recipient. No second account
+    // list or admin profile request is needed, or replacement of other edits.
+    recipients.value = index < 0 ? [...recipients.value, updated] : recipients.value.map(a=>a.id===updated.id?updated:a)
+    clocks[updated.id] = updated.testNow?.slice(0,16) ?? ''
+    if (tab.value === originalTab) feedback.value = msg
   } catch (e) { handle(e) } finally { busy.value = false }
 }
 const instant = (value: string) => value ? new Date(value + 'Z').toISOString() : null
@@ -59,25 +66,25 @@ async function create(event: SubmitEvent) {
   const fields = new FormData(event.currentTarget as HTMLFormElement)
   input.displayName = String(fields.get('displayName') ?? input.displayName).trim()
   input.email = String(fields.get('email') ?? input.email).trim()
-  await act(() => request('/admin/recipients', { ...input, testNow: input.isTest ? instant(input.testNow) : null }), 'Recipient created.')
+  await act(() => request<Recipient>('/admin/recipients', { ...input, testNow: input.isTest ? instant(input.testNow) : null }), 'Recipient created.')
   if (!error.value) { input.email = ''; input.displayName = '' }
 }
 function save(a: Recipient, event: SubmitEvent) {
   if (busy.value) return
   const fields = new FormData(event.currentTarget as HTMLFormElement)
   a.displayName = String(fields.get('displayName') ?? a.displayName).trim()
-  return act(() => request('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.')
+  return act(() => request<Recipient>('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.')
 }
-function clock(a: Recipient) { return act(() => request('/admin/recipients/' + a.id + '/test-clock', { testNow: instant(clocks[a.id] ?? '') }), 'Test clock updated.') }
+function clock(a: Recipient) { return act(() => request<Recipient>('/admin/recipients/' + a.id + '/test-clock', { testNow: instant(clocks[a.id] ?? '') }), 'Test clock updated.') }
 function action(a: Recipient, name: 'reset' | 'revoke') {
   if (!window.confirm(name === 'reset' ? 'Reset this test calendar’s progress?' : 'Revoke all sign-in links and sessions for this recipient?')) return
-  return act(() => request('/admin/recipients/' + a.id + '/' + name, {}), name === 'reset' ? 'Test progress reset.' : 'Sessions revoked.')
+  return act(() => request<Recipient>('/admin/recipients/' + a.id + '/' + name, {}), name === 'reset' ? 'Test progress reset.' : 'Sessions revoked.')
 }
 async function signOut() {
-  if (editor.value?.hasUnsavedChanges() && !window.confirm('Sign out and discard unsaved draft edits from this tab? Save your draft first to keep them.')) return
+  if ((editor.value?.hasUnsavedChanges() || !studioVisited.value && readAdminSession('draft-'+year.value)) && !window.confirm('Sign out and discard unsaved draft edits from this tab? Save your draft first to keep them.')) return
   try { await request('/auth/logout', { purpose: 'admin' }); editor.value?.discardRecovery(); clearAdminSession(); await router.replace('/admin/login') } catch (e) { handle(e) }
 }
-watch(tab, value => { feedback.value = ''; error.value = ''; writeAdminSession('tab', value) })
+watch(tab, value => { if (value === 'calendar') studioVisited.value=true; feedback.value = ''; error.value = ''; writeAdminSession('tab', value) })
 watch(feedback, value => {
   clearTimeout(feedbackTimer)
   if (value) feedbackTimer = setTimeout(() => { feedback.value = '' }, 4500)
@@ -92,7 +99,7 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
     <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
-    <CalendarEditor v-if="ready" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
+    <CalendarEditor v-if="ready && studioVisited" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
     <template v-if="tab==='mail'">
       <article class="block"><h2>Fictional preview mailbox</h2><p>Only this administrator can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>
       <article v-for="m in mailbox" :key="m.sentAt + m.email" class="block"><h3>{{ m.subject }}</h3><p>{{ m.email }} · {{ new Date(m.sentAt).toLocaleString() }}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.text }}</p><a v-if="signInLink(m.text)" :href="signInLink(m.text)" class="primary">Open test sign-in link</a></article>

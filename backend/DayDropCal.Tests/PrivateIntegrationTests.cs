@@ -117,8 +117,18 @@ public sealed class PrivateIntegrationTests
             var copyDays = season.Calendars[1].Days.ToDictionary();
             copyDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "**Bob draft**", "markdown")]);
             var edited = season with { Calendars = [season.Calendars[0], season.Calendars[1] with { Days = copyDays }] };
-            var saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
-            var revision = saved.GetProperty("revision").GetString();
+            var patch = new PatchDraftRequest(null, [], [new DraftDayChange(bId, 1, copyDays[new DateOnly(2026, 12, 1)])], new());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Patch(alice, "/api/admin/season/draft", patch)).StatusCode);
+            var metadata = await Json(await Patch(admin, "/api/admin/season/draft", patch));
+            Assert.False(metadata.TryGetProperty("content", out _));
+            var revision = metadata.GetProperty("revision").GetString();
+            var saved = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            Assert.Equal(revision, saved.GetProperty("revision").GetString());
+            Assert.Contains("Bob draft", saved.GetRawText());
+            Assert.Contains("Alice-only", saved.GetRawText());
+            Assert.Equal(HttpStatusCode.Conflict, (await Patch(admin, "/api/admin/season/draft", patch)).StatusCode);
+            var content = factory.Services.GetRequiredService<PrivateContent>();
+            Assert.Same((await content.Published(ct))!.Content, (await content.Published(ct))!.Content);
             var repeated = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
             Assert.Equal(revision, repeated.GetProperty("revision").GetString());
             Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(season, gifts), revision = (string?)null })).StatusCode);
@@ -147,12 +157,17 @@ public sealed class PrivateIntegrationTests
             var invalidRevision = invalid.GetProperty("revision").GetString();
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
             var changedGifts = new Dictionary<string, GiftAssignment>(gifts) { ["gift-" + aId] = gifts["gift-" + aId] with { Code = "CHANGED-FICTIONAL" } };
-            invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, changedGifts), revision = invalidRevision }));
+            // Restore the edited door and change only one gift assignment using the compact endpoint.
+            invalid = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(invalidRevision, [],
+                [new DraftDayChange(aId, 1, season.Calendars[0].Days[new DateOnly(2026, 12, 1)])],
+                new() { ["gift-" + aId] = changedGifts["gift-" + aId] })));
             invalidRevision = invalid.GetProperty("revision").GetString();
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
             saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = invalidRevision }));
             revision = saved.GetProperty("revision").GetString();
-            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
+            var compactPublish = await Json(await Post(admin, "/api/admin/season/publish?metadataOnly=true", new { revision, publishedRevision }));
+            Assert.False(compactPublish.TryGetProperty("content", out _));
+            Assert.Equal(revision, compactPublish.GetProperty("revision").GetString());
             Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision })).StatusCode);
             Assert.NotNull(await blobs.Read<SeasonPublication>("content", "2026/publication.json", ct));
             // Progressive authoring: future empty and filled doors have identical recipient summaries.
@@ -227,6 +242,10 @@ public sealed class PrivateIntegrationTests
             var adminProgress = await Json(await admin.GetAsync($"/api/admin/recipients/{aId}/progress", ct));
             Assert.True(adminProgress.GetProperty("days")[2].GetProperty("opened").GetBoolean());
             Assert.Equal(1, adminProgress.GetProperty("days")[2].GetProperty("completedChallenges").GetInt32());
+            var summary = await Json(await admin.GetAsync($"/api/admin/recipients/{aId}/progress?summary=true", ct));
+            Assert.False(summary.TryGetProperty("days", out _));
+            Assert.Equal(adminProgress.GetProperty("days").EnumerateArray().Count(d=>d.GetProperty("opened").GetBoolean()), summary.GetProperty("openedDays").GetInt32());
+            Assert.Equal(adminProgress.GetProperty("days").EnumerateArray().Sum(d=>d.GetProperty("completedChallenges").GetInt32()), summary.GetProperty("completedChallenges").GetInt32());
 
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/test-clock", new { testNow = "2026-12-03T00:00:00Z" })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Post(bob, "/api/preferences/email", new { automaticEmail = false })).StatusCode);
@@ -322,9 +341,11 @@ public sealed class PrivateIntegrationTests
         request.Headers.Add("X-Countdown-Request", "1");
         return client.SendAsync(request, TestContext.Current.CancellationToken);
     }
-    private static Task<HttpResponseMessage> Put(HttpClient client, string path, object body)
+    private static Task<HttpResponseMessage> Patch(HttpClient client, string path, object body) => Write(client, HttpMethod.Patch, path, body);
+    private static Task<HttpResponseMessage> Put(HttpClient client, string path, object body) => Write(client, HttpMethod.Put, path, body);
+    private static Task<HttpResponseMessage> Write(HttpClient client, HttpMethod method, string path, object body)
     {
-        var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) };
+        var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
         request.Headers.Add("Origin", "http://localhost");
         request.Headers.Add("X-Countdown-Request", "1");
         return client.SendAsync(request, TestContext.Current.CancellationToken);

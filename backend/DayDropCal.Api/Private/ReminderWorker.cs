@@ -1,6 +1,6 @@
 namespace DayDropCal.Api.Private;
 
-public sealed class ReminderWorker(PrivateAccounts accounts, PrivateCalendars calendars, PrivateOptions options, DeliveryCoordinator deliveries,
+public sealed class ReminderWorker(PrivateAccounts accounts, PrivateCalendars calendars, PrivateContent content, PrivateOptions options, DeliveryCoordinator deliveries,
     CalendarPush push, IEmailSender sender, TimeProvider time, ILogger<ReminderWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -15,13 +15,15 @@ public sealed class ReminderWorker(PrivateAccounts accounts, PrivateCalendars ca
     }
     private async Task Sweep(CancellationToken ct)
     {
+        var publication = (await content.Published(ct))?.Content;
+        if (publication is null) return;
         foreach (var account in await accounts.List(ct))
         {
             if (!account.Active || account.Role != PrivateAccounts.Recipient) continue;
-            await calendars.RetryOpenedEmails(account, ct);
+            await calendars.RetryOpenedEmails(account, publication, ct);
             var now = TimeZoneInfo.ConvertTime(account.IsTest && account.TestNow is { } simulated ? simulated : time.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(account.TimeZone));
             if (now.Year != options.Year || now.Month != 12 || now.Day > 24 || now.Hour is < 8 or >= 12 || !(account.ReminderEmail || account.ReminderPush)) continue;
-            if (await calendars.Day(account, options.Year, now.Day, ct) is not { Definition.Blocks.Count: > 0 }) continue;
+            if (PrivateCalendars.DayFromPublication(account, options.Year, now.Day, publication) is not { Definition.Blocks.Count: > 0 }) continue;
             var path = $"/years/{options.Year}/days/{now.Day}";
             var identity = $"{account.Id}/{account.ProgressVersion}/{now:yyyy-MM-dd}";
             if (account.ReminderEmail)

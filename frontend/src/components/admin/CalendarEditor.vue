@@ -24,7 +24,9 @@ type Block = Base & (
 )
 type Calendar = {recipientId:string;days:Record<string,{blocks:Block[]}>}
 type Content = {season:{schemaVersion:number;year:number;calendars:Calendar[]};gifts:Record<string,{recipientId:string;date:string;blockId:string;code:string}>}
-type Snapshot = {content:Content;revision?:string;publishedRevision?:string;frozenDays:Record<string,number[]>}
+type DraftMetadata = {revision?:string;publishedRevision?:string;frozenDays:Record<string,number[]>}
+type Snapshot = DraftMetadata & {content:Content}
+type ProgressSummary = {openedDays:number;completedChallenges:number;sentEmails:number}
 const props = defineProps<{ recipients:{id:string;displayName:string;isTest:boolean}[]; year:number; active:boolean }>()
 const emit = defineEmits<{ unauthorized: [] }>()
 const snapshot = ref<Snapshot>(); const draft = ref<Content>(); const dirty = ref(false)
@@ -32,7 +34,7 @@ const selected = ref(''); const day = ref(1); const newType = ref<BlockType>('me
 const cloneRecipient = ref(''); const cloneDay = ref(1)
 const busy = ref(false); const error = ref(''); const feedback = ref('')
 const preview = ref<Day>(); const completed = ref<string[]>([]); const sent = ref<string[]>([])
-const progress = ref<{days:{day:number;opened:boolean;completedChallenges:number;sentEmails:number}[]}>()
+const progress = ref<ProgressSummary>(); const progressBusy = ref(false)
 const dragIndex = ref<number>()
 const previewBusy = ref(false); const previewError = ref('')
 let previewController: AbortController | undefined
@@ -44,6 +46,7 @@ type RecoveredDraft = { content: Content; revision: string | null }
 type EditorLocation = { recipient: string; day: number; scrollY: number }
 let restored = false
 let recoveryEnabled = true
+let fullSaveRequired = false
 const types: {type:BlockType;label:string}[] = [
   {type:'message',label:'Message'}, {type:'image',label:'Photo'}, {type:'gallery',label:'Photo slideshow'},
   {type:'link',label:'Website link'}, {type:'trivia',label:'Trivia question'}, {type:'poll',label:'Poll'},
@@ -83,9 +86,10 @@ function clearPreview() {
   previewError.value = ''
 }
 function apply(s:Snapshot) {
-  snapshot.value=s
   draft.value=copy(s.content)
   for(const c of draft.value.season.calendars)for(const d of Object.values(c.days))for(const b of d.blocks)b.requires??=null
+  snapshot.value={...s,content:copy(draft.value)}
+  fullSaveRequired=false
   dirty.value=false
   discardRecovery()
   clearPreview()
@@ -104,7 +108,8 @@ async function load(initial = !restored) {
       // Keep the original revision: an older tab must not overwrite another
       // administrator's changes. Identical retry payloads are safe server-side.
       const conflict = (saved.revision ?? null) !== recovered.revision
-      snapshot.value = { ...saved, revision: recovered.revision ?? undefined }
+      snapshot.value = { ...snapshot.value!, revision: recovered.revision ?? undefined }
+      fullSaveRequired = conflict
       recoveryStatus.value = conflict
         ? 'Recovered unsaved edits from this tab; the server draft has changed. Save to check whether it is identical, or download a backup before reloading.'
         : 'Recovered unsaved edits from this tab.'
@@ -120,8 +125,47 @@ async function load(initial = !restored) {
     if(initial && props.active && location?.scrollY) requestAnimationFrame(() => window.scrollTo(0, location.scrollY))
   } catch(e){fail(e)} finally{busy.value=false}
 }
+// Calculate only changed doors/gift assignments against the loaded revision.
+function draftChanges(base:Content, next:Content) {
+  const previous = new Map(base.season.calendars.map(c=>[c.recipientId,c]))
+  const addedRecipients:string[] = []
+  const days:{recipientId:string;day:number;definition:{blocks:Block[]}}[] = []
+  const gifts:Record<string,Content['gifts'][string]|null> = {}
+  for (const calendar of next.season.calendars) {
+    const old = previous.get(calendar.recipientId)
+    if (!old) addedRecipients.push(calendar.recipientId)
+    for (const n of allDays) {
+      const definition = calendar.days[date(n)]!
+      if (JSON.stringify(definition) !== JSON.stringify(old?.days[date(n)] ?? {blocks:[]}))
+        days.push({recipientId:calendar.recipientId,day:n,definition})
+    }
+    previous.delete(calendar.recipientId)
+  }
+  // Full imports/restores use the original endpoint, including calendar removal.
+  if (previous.size) return undefined
+  for (const key of new Set([...Object.keys(base.gifts),...Object.keys(next.gifts)]))
+    if (JSON.stringify(base.gifts[key]) !== JSON.stringify(next.gifts[key])) gifts[key] = next.gifts[key] ?? null
+  return {addedRecipients,days,gifts}
+}
+async function saveChanges(signal:AbortSignal):Promise<Snapshot> {
+  const next = draft.value!
+  const revision = snapshot.value?.revision ?? null
+  const full = () => request<Snapshot>('/admin/season/draft',{content:next,revision},'PUT',{signal,retryTransient:true})
+  const changes = !fullSaveRequired && snapshot.value ? draftChanges(snapshot.value.content,next) : undefined
+  if (!changes) return full()
+  try {
+    const metadata = await request<DraftMetadata>('/admin/season/draft',{revision,...changes},'PATCH',{signal,retryTransient:true})
+    return {...metadata,content:next}
+  } catch(e) {
+    // If the patch response was lost, the old revision will conflict. A full
+    // identical retry is accepted by the server; different content stays a conflict.
+    if (e instanceof ApiError && e.status===409 && !signal.aborted) return full()
+    throw e
+  }
+}
 async function save():Promise<boolean> {
   if (!draft.value || busy.value) return false
+  if (!dirty.value && snapshot.value?.revision) { feedback.value='Draft saved.';return true }
   persistRecovery()
   busy.value=true; error.value=''
   const controller = new AbortController()
@@ -130,7 +174,7 @@ async function save():Promise<boolean> {
     timer = setTimeout(() => { controller.abort(); reject(new Error('Save timed out.')) }, 15000)
   })
   try {
-    const saving = request<Snapshot>('/admin/season/draft',{content:draft.value,revision:snapshot.value?.revision??null},'PUT',{signal:controller.signal,retryTransient:true})
+    const saving = saveChanges(controller.signal)
     apply(await Promise.race([saving, deadline]))
     feedback.value='Draft saved.'
     return true
@@ -145,7 +189,7 @@ async function publish() {
   if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
   busy.value=true;error.value=''
-  try { apply(await request<Snapshot>('/admin/season/publish',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null})); feedback.value='Calendars published.' }
+  try { const metadata=await request<DraftMetadata>('/admin/season/publish?metadataOnly=true',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null}); apply({...metadata,content:draft.value!}); feedback.value='Calendars published.' }
   catch(e){fail(e)} finally {busy.value=false}
 }
 function mark() {
@@ -271,9 +315,11 @@ async function showPreview() {
   }
 }
 async function loadProgress() {
-  if(!selected.value)return
+  if(!selected.value || progressBusy.value)return
   const recipient=selected.value
-  try { const result=await request<{days:{day:number;opened:boolean;completedChallenges:number;sentEmails:number}[]}>('/admin/recipients/'+recipient+'/progress');if(selected.value===recipient)progress.value=result } catch(e) {fail(e)}
+  progressBusy.value=true
+  try { const result=await request<ProgressSummary>('/admin/recipients/'+recipient+'/progress?summary=true');if(selected.value===recipient)progress.value=result } catch(e) {fail(e)}
+  finally {progressBusy.value=false}
 }
 function exportDraft() {
   if(!draft.value)return
@@ -294,7 +340,7 @@ async function importDraft(event:Event) {
 function beginDrag(event:DragEvent,index:number) { dragIndex.value=index; event.dataTransfer?.setData('text/plain',String(index)); if(event.dataTransfer)event.dataTransfer.effectAllowed='move' }
 function beforeUnload(e:BeforeUnloadEvent){checkpoint();if(dirty.value){e.preventDefault();e.returnValue=''}}
 watch(()=>props.recipients,()=>{if(restored && !props.recipients.some(a=>a.id===selected.value))selected.value=props.recipients[0]?.id??'';if(!cloneRecipient.value)cloneRecipient.value=selected.value})
-watch(selected,()=>{progress.value=undefined;void loadProgress()})
+watch(selected,()=>{progress.value=undefined})
 watch([selected,day],()=>{clearPreview();completed.value=[];sent.value=[];rememberLocation()})
 watch([completed,sent],clearPreview,{deep:true})
 watch(()=>props.active,active=>{if(!active)checkpoint()})
@@ -325,7 +371,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
     </div>
     <div v-if="draft" class="block">
       <label class="input-label">Recipient<select v-model="selected" :disabled="busy"><option v-for="a in recipients" :key="a.id" :value="a.id">{{ a.displayName }}{{ a.isTest?' · Test':'' }}</option></select></label>
-      <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.days.filter(d=>d.opened).length}} of 24 opened · {{progress.days.reduce((n,d)=>n+d.completedChallenges,0)}} challenges complete · {{progress.days.reduce((n,d)=>n+d.sentEmails,0)}} email surprises sent</p><button class="secondary" @click="loadProgress">Refresh progress</button></div>
+      <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.openedDays}} of 24 opened · {{progress.completedChallenges}} challenges complete · {{progress.sentEmails}} email surprises sent</p><button class="secondary" :disabled="progressBusy" @click="loadProgress">{{ progressBusy ? 'Loading progress…' : progress ? 'Refresh progress' : 'Show progress' }}</button></div>
       <button v-if="!current && selected" class="primary" @click="ensureCalendar">Create 24-day calendar</button>
       <p v-else-if="!selected" class="muted">Create a recipient in the Recipients tab first.</p>
       <template v-if="current">

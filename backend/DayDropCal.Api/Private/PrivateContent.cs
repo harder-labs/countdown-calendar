@@ -7,6 +7,9 @@ namespace DayDropCal.Api.Private;
 public sealed record PublishedSnapshot(SeasonPublication Content, string Revision, ETag ETag);
 public sealed record DraftSnapshot(SeasonPublication Content, string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record SaveDraftRequest(SeasonPublication Content, string? Revision);
+public sealed record DraftMetadata(string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
+public sealed record DraftDayChange(string RecipientId, int Day, DayDefinition Definition);
+public sealed record PatchDraftRequest(string? Revision, IReadOnlyList<string> AddedRecipients, IReadOnlyList<DraftDayChange> Days, Dictionary<string, GiftAssignment?> Gifts);
 public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
 public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null);
 
@@ -15,14 +18,22 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private readonly string publicationKey = $"{options.Year}/publication.json";
     private readonly string draftKey = $"{options.Year}/draft.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private BlobDocument<SeasonPublication>? publicationCache;
 
     public async Task<PublishedSnapshot?> Published(CancellationToken ct)
     {
-        var current = await blobs.Read<SeasonPublication>("content", publicationKey, ct);
-        if (current is null) return null;
-        SeasonValidator.Validate(current.Value.Season, allowEmptyDays: true);
-        if (current.Value.Season.Year != options.Year || current.Value.Gifts is null)
-            throw new InvalidDataException("Invalid published season.");
+        // Blob ETag validation prevents serving stale content across app revisions.
+        // Unchanged publications are neither downloaded nor revalidated/deserialized.
+        var cached = publicationCache;
+        var current = await blobs.Read("content", publicationKey, ct, cached);
+        if (current is null) { publicationCache = null; return null; }
+        if (!ReferenceEquals(current, cached))
+        {
+            SeasonValidator.Validate(current.Value.Season, allowEmptyDays: true);
+            if (current.Value.Season.Year != options.Year || current.Value.Gifts is null)
+                throw new InvalidDataException("Invalid published season.");
+            publicationCache = current;
+        }
         return new(current.Value, current.ETag.ToString(), current.ETag);
     }
 
@@ -46,8 +57,48 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
                 return await Draft(ct);
             throw new StorageConflictException();
         }
-        if (!await blobs.Write("content", draftKey, request.Content, existing?.ETag, ct)) throw new StorageConflictException();
-        return await Draft(ct);
+        var revision = await blobs.WriteVersion("content", draftKey, request.Content, existing?.ETag, ct) ?? throw new StorageConflictException();
+        var published = await Published(ct);
+        return new(request.Content, revision.ToString(), published?.Revision, await FrozenDays(published, ct));
+    }
+
+    // Keep Blob storage and the full draft format unchanged; only send edited
+    // doors/assignments over the browser connection for ordinary saves.
+    public async Task<DraftMetadata> Patch(PatchDraftRequest request, CancellationToken ct)
+    {
+        var existing = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+        if (existing?.ETag.ToString() != request.Revision) throw new StorageConflictException();
+        if (request.AddedRecipients is null || request.Days is null || request.Gifts is null
+            || request.AddedRecipients.Count > 100 || request.Days.Count > 2400 || request.Gifts.Count > 10000)
+            throw new CalendarRuleException("Invalid draft changes.");
+        var published = await Published(ct);
+        var current = existing?.Value ?? published?.Content ?? new(new Season(1, options.Year, []), new());
+        var calendars = current.Season.Calendars.ToDictionary(c => c.RecipientId, StringComparer.Ordinal);
+        foreach (var recipient in request.AddedRecipients)
+        {
+            if (!PrivateAccounts.ValidId(recipient) || calendars.ContainsKey(recipient))
+                throw new CalendarRuleException("Invalid or duplicate new calendar.");
+            calendars.Add(recipient, new(recipient, Enumerable.Range(1, 24).ToDictionary(n => new DateOnly(options.Year, 12, n), _ => new DayDefinition([]))));
+        }
+        var seen = new HashSet<(string, int)>();
+        foreach (var change in request.Days)
+        {
+            if (change is null || !PrivateAccounts.ValidId(change.RecipientId) || change.Day is < 1 or > 24 || change.Definition is null
+                || !seen.Add((change.RecipientId, change.Day)) || !calendars.TryGetValue(change.RecipientId, out var calendar))
+                throw new CalendarRuleException("Invalid or duplicate edited door.");
+            var days = calendar.Days.ToDictionary();
+            days[new DateOnly(options.Year, 12, change.Day)] = change.Definition;
+            calendars[change.RecipientId] = calendar with { Days = days };
+        }
+        var gifts = new Dictionary<string, GiftAssignment>(current.Gifts);
+        foreach (var (key, value) in request.Gifts)
+            if (value is null) gifts.Remove(key); else gifts[key] = value;
+        var edited = new SeasonPublication(current.Season with { Calendars = calendars.Values.ToArray() }, gifts);
+        await ValidateDraft(edited, ct);
+        var revision = await blobs.WriteVersion("content", draftKey, edited, existing?.ETag, ct) ?? throw new StorageConflictException();
+        // Return only metadata tied to the exact write, never a later writer's revision.
+        published = await Published(ct);
+        return new(revision.ToString(), published?.Revision, await FrozenDays(published, ct));
     }
 
     public async Task<DraftSnapshot> Publish(PublishDraftRequest request, CancellationToken ct)
@@ -62,8 +113,10 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         // A newer draft save may occur while validating; don't publish an older saved revision.
         var latest = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         if (latest?.ETag != draft.ETag) throw new StorageConflictException();
-        if (!await blobs.Write("content", publicationKey, draft.Value, previous?.ETag, ct)) throw new StorageConflictException();
-        return await Draft(ct);
+        var revision = await blobs.WriteVersion("content", publicationKey, draft.Value, previous?.ETag, ct) ?? throw new StorageConflictException();
+        var published = new PublishedSnapshot(draft.Value, revision.ToString(), revision);
+        publicationCache = new(draft.Value, revision);
+        return new(draft.Value, draft.ETag.ToString(), published.Revision, await FrozenDays(published, ct));
     }
 
     public async Task<PrivateCalendarDay?> Preview(PreviewRequest input, CancellationToken ct)

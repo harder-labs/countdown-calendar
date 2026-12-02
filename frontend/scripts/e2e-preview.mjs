@@ -628,6 +628,12 @@ async function testStudio(admin, page, approvedRevision) {
   assert.equal(await page.locator('.editor-panel select').first().inputValue(), recipient.id)
   assert.equal(await cards.last().getByLabel('Caption (optional)').inputValue(),'A test caption')
   const revisionBeforePreview=(await api(admin,preview,'/api/admin/season/draft')).revision
+  const saveRequests=[]
+  const trackDraftSave=req=>{
+    if(new URL(req.url()).pathname==='/api/admin/season/draft' && req.method()!=='GET')
+      saveRequests.push({method:req.method(),data:req.postDataJSON()})
+  }
+  page.on('request',trackDraftSave)
   await page.getByRole('button',{name:'Preview this door'}).click()
   const previewPaper=page.locator('.preview-paper')
   await previewPaper.getByText('Studio riddle').waitFor()
@@ -641,6 +647,11 @@ async function testStudio(admin, page, approvedRevision) {
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'Publish calendars'}).click()
   await page.getByText('Calendars published.',{exact:true}).waitFor()
+  page.off('request',trackDraftSave)
+  assert.equal(saveRequests.length,1)
+  assert.equal(saveRequests[0].method,'PATCH')
+  assert.ok(saveRequests[0].data.days.every(d=>d.recipientId===recipient.id))
+  assert.equal(Object.hasOwn(saveRequests[0].data,'content'),false)
   const session=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
   assert.equal(await session.page.locator('.door.locked').count(),23)
   await session.page.getByRole('link',{name:'December 1, available'}).click()

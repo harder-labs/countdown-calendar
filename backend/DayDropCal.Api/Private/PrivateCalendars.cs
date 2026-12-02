@@ -35,7 +35,7 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         }).ToArray() };
     }
 
-    public async Task<object> AdminProgress(Account account, CancellationToken ct)
+    public async Task<object> AdminProgress(Account account, CancellationToken ct, bool summary = false)
     {
         var prefix = Prefix(account, options.Year);
         var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
@@ -45,15 +45,21 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
             var progress = keys.Contains(key) ? (await blobs.Read<DayProgress>("state", key, ct))?.Value : null;
             return new { day, opened = progress?.FirstOpenedAt is not null, completedChallenges = progress?.Challenges.Values.Count(c => c.Completed) ?? 0, sentEmails = progress?.SentEmailBlocks.Count ?? 0 };
         }));
-        return new { account.Id, year = options.Year, days };
+        return summary ? new { account.Id, year = options.Year, openedDays = days.Count(d=>d.opened), completedChallenges = days.Sum(d=>d.completedChallenges), sentEmails = days.Sum(d=>d.sentEmails) }
+            : (object)new { account.Id, year = options.Year, days };
     }
 
     public async Task<PrivateDayContext?> Day(Account account, int year, int day, CancellationToken ct)
     {
         if (day is < 1 or > 24) return null;
-        var publication = await Publication(year, ct);
-        var calendar = publication?.Season.Calendars.SingleOrDefault(c => c.RecipientId == account.Id);
-        return calendar is null ? null : new(account, year, day, calendar.Days[new DateOnly(year, 12, day)], ProgressKey(account, year, day), publication!.Gifts);
+        return DayFromPublication(account, year, day, await Publication(year, ct));
+    }
+
+    public static PrivateDayContext? DayFromPublication(Account account, int year, int day, SeasonPublication? publication)
+    {
+        if (day is < 1 or > 24 || publication?.Season.Year != year) return null;
+        var calendar = publication.Season.Calendars.SingleOrDefault(c => c.RecipientId == account.Id);
+        return calendar is null ? null : new(account, year, day, calendar.Days[new DateOnly(year, 12, day)], ProgressKey(account, year, day), publication.Gifts);
     }
 
     public async Task<PrivateCalendarDay> ReadDay(PrivateDayContext day, CancellationToken ct)
@@ -108,14 +114,18 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return new { state };
     }
 
-    public async Task RetryOpenedEmails(Account account, CancellationToken ct)
+    public async Task RetryOpenedEmails(Account account, SeasonPublication publication, CancellationToken ct)
     {
+        // Most doors contain no emails. No progress/dispatch work is needed for them.
+        var calendar = publication.Season.Calendars.FirstOrDefault(c=>c.RecipientId==account.Id);
+        if (calendar is null || !calendar.Days.Values.Any(d=>d.Blocks.Any(b=>b is EmailDefinition))) return;
         var prefix = Prefix(account, options.Year);
         foreach (var key in await blobs.Keys("state", prefix, ct))
         {
             if (!int.TryParse(Path.GetFileNameWithoutExtension(key), out var day) || !Available(account, options.Year, day)) continue;
-            var context = await Day(account, options.Year, day, ct);
-            if (context is not null) await DispatchEligible(context, null, ct, retryOnly: !account.AutomaticEmail);
+            var context = DayFromPublication(account, options.Year, day, publication);
+            if (context is not null && context.Definition.Blocks.Any(b=>b is EmailDefinition))
+                await DispatchEligible(context, null, ct, retryOnly: !account.AutomaticEmail);
         }
     }
 
