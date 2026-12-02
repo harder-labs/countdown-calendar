@@ -23,7 +23,7 @@ while true; do
   # Check the subscription's actual quota so we don't build a paid image before
   # discovering there is no room for another Container Apps environment.
   if quota=$(az containerapp list-usages --subscription "$subscription" --location "$location" --query "value[?name.value=='ManagedEnvironmentCount'].[currentValue,limit] | [0]" -o tsv --only-show-errors 2>/dev/null); then
-    read -r used limit <<< "$quota"
+    read -r used limit <<< "${quota//$'\n'/ }"
     if [[ $used =~ ^[0-9]+$ && $limit =~ ^[0-9]+$ ]] && ((used >= limit)); then
       echo "No free Container Apps environment quota in $location ($used/$limit). Choose another region, such as centralus."
       continue
