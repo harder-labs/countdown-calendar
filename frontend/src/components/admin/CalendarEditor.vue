@@ -49,6 +49,7 @@ let checkingVersions=false
 let checkTimer:ReturnType<typeof setInterval>|undefined
 let lastCheck=0
 let lastSaveRebased=false
+let disposed=false
 const recoveryKey = () => 'draft-' + props.year
 const locationKey = () => 'location-' + props.year
 type RecoveredDraft = { content: Content; revision: string | null; base?:Content; fullSave?:boolean }
@@ -151,7 +152,7 @@ function conflictMessage(conflicts:{recipientId?:string;day?:number;reason:strin
     const name=props.recipients.find(a=>a.id===c.recipientId)?.displayName
     return name&&c.day?name+' · December '+c.day:c.reason
   })
-  return 'Another administrator changed '+labels.join(', ')+(conflicts.length>4?' and more':'')+'. Your edits are still here. Download a draft backup before reloading and resolving the overlapping changes.'
+  return 'Another administrator changed '+labels.join(', ')+(conflicts.length>4?' and more':'')+'. Your edits are still here. Download a draft backup, reload the shared draft, and copy the conflicting content manually. Do not restore the whole backup over the shared draft.'
 }
 async function saveChanges(signal:AbortSignal):Promise<Snapshot> {
   const original=snapshot.value!
@@ -168,7 +169,7 @@ async function saveChanges(signal:AbortSignal):Promise<Snapshot> {
       const latest=await request<Snapshot>('/admin/season/draft',undefined,'GET',{signal,retryTransient:false})
       const merged=mergeDraft(base,next,latest.content,latest.frozenDays)
       if(!merged.content)throw new Error(conflictMessage(merged.conflicts))
-      lastSaveRebased=true
+      if(!same(next,latest.content))lastSaveRebased=true
       if(same(merged.content,latest.content))return latest
       base=latest.content;next=merged.content;revision=latest.revision??null
     }
@@ -176,14 +177,22 @@ async function saveChanges(signal:AbortSignal):Promise<Snapshot> {
   throw new Error('The shared draft is changing rapidly. Your edits are still here; please try saving again.')
 }
 async function checkVersions() {
-  if(!restored||!props.active||document.visibilityState!=='visible'||busy.value||checkingVersions||!snapshot.value||Date.now()-lastCheck<10000)return
+  if(disposed||!restored||!props.active||document.visibilityState!=='visible'||busy.value||checkingVersions||!snapshot.value||Date.now()-lastCheck<10000)return
   lastCheck=Date.now();checkingVersions=true
   try {
     const latest=await request<{revision?:string;publishedRevision?:string}>('/admin/season/versions',undefined,'GET',{retryTransient:false})
     const changed=(latest.revision??null)!==(snapshot.value.revision??null)||(latest.publishedRevision??null)!==(snapshot.value.publishedRevision??null)
     if(changed&&!busy.value&&props.active) {
       if(dirty.value) concurrentNotice.value='Another administrator saved changes. Non-overlapping edits will merge when you save; overlapping edits will be protected.'
-      else {await load(false);concurrentNotice.value='Updated to the latest shared draft.'}
+      else {
+        const before=snapshot.value
+        const fresh=await request<Snapshot>('/admin/season/draft',undefined,'GET',{retryTransient:false})
+        // Do not disable the editor or steal focus while loading. If the
+        // administrator started editing or saving, preserve their work.
+        if(!disposed&&props.active&&!busy.value&&!dirty.value&&snapshot.value===before) {
+          apply(fresh);concurrentNotice.value='Updated to the latest shared draft.'
+        }else if(!disposed&&dirty.value)concurrentNotice.value='Another administrator saved changes. Your unsaved edits will be checked when you save.'
+      }
     }
   }catch(e){if(e instanceof ApiError&&e.status===401)emit('unauthorized')}
   finally{checkingVersions=false}
@@ -206,7 +215,7 @@ async function save():Promise<boolean> {
     return true
   } catch(e) {
     if(controller.signal.aborted) error.value='Saving timed out. Your edits are still here. Try Save draft again when connected.'
-    else if(e instanceof ApiError && e.status === 409) error.value='The server draft has changed. Download your draft backup before reloading, so you do not lose your edits.'
+    else if(e instanceof ApiError && e.status === 409) error.value='The shared draft has changed. Download your draft backup, reload, and manually copy your edits. Do not restore the whole backup over the shared draft.'
     else fail(e)
     return false
   } finally{clearTimeout(timer);busy.value=false}
@@ -358,7 +367,7 @@ function exportDraft() {
 async function importDraft(event:Event) {
   const input=event.target as HTMLInputElement; const file=input.files?.[0];input.value=''
   if(!file)return
-  if(!window.confirm('Replace the current local draft with the imported file? Nothing is published until you explicitly publish.'))return
+  if(!window.confirm('Restore this file over the entire shared draft, including other administrators’ saved changes? This is not a merge. Nothing is published until you explicitly publish.'))return
   error.value=''
   busy.value=true
   try {if(file.size>4_000_000)throw new Error('Import is too large.');const value=JSON.parse(await file.text()) as Content
@@ -381,6 +390,8 @@ onMounted(()=>{
   document.addEventListener('visibilitychange',onVisibility)
 })
 onUnmounted(()=>{
+  checkpoint()
+  disposed=true
   clearInterval(checkTimer)
   clearTimeout(recoveryTimer)
   clearPreview()

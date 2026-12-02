@@ -671,6 +671,8 @@ async function testConcurrentAdministrators(owner,ownerPage) {
     assert.equal((await api(coAdmin,preview,'/api/admin/me')).isOwner,false)
     assert.equal(await coPage.getByRole('button',{name:'Administrators',exact:true}).count(),0)
     await api(coAdmin,preview,'/api/admin/administrators',{expected:403})
+    await api(coAdmin,preview,'/api/admin/preview-mail',{expected:403})
+    assert.equal(await coPage.getByRole('button',{name:'Preview mailbox',exact:true}).count(),0)
     const studio=async page=>{
       await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
       await page.locator('.editor-panel select').first().selectOption(recipient.id)

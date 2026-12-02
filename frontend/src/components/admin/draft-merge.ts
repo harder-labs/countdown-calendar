@@ -69,7 +69,7 @@ export function mergeDraft<B,G extends {recipientId:string;date:string}>(base:Dr
     if(same(current,value??undefined))continue
     const gift=value??base.gifts[key]
     const day=Number(gift?.date.slice(-2))
-    if(!same(current,base.gifts[key])||(gift&&frozen[gift.recipientId]?.includes(day))) {
+    if(!same(current,base.gifts[key])||(gift&&(!calendars.has(gift.recipientId)||frozen[gift.recipientId]?.includes(day)))) {
       conflicts.push({recipientId:gift?.recipientId,day,reason:'gift changed or is now read-only'});continue
     }
     if(value===null)delete result.gifts[key];else result.gifts[key]=clone(value)

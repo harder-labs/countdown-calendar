@@ -115,25 +115,24 @@ public static class PrivateEndpoints
         admin.MapGet("/welcome", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.AdminWelcome(c.RequestAborted))));
         admin.MapPut("/welcome", async (WelcomeSettings input, HttpContext c) => Results.Ok(await content.SaveWelcome(input, c.RequestAborted)));
         admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).Id, Current(c).DisplayName, options.Year, role = "admin", isOwner = PrivateAccounts.IsOwner(Current(c)), preview = options.PreviewMode }));
-        admin.MapGet("/administrators", (Func<HttpContext, Task<IResult>>)(async c =>
+        var owner = admin.MapGroup("").AddEndpointFilter(async (invocation, next) =>
+            PrivateAccounts.IsOwner(Current(invocation.HttpContext)) ? await next(invocation) : Results.StatusCode(403));
+        owner.MapGet("/administrators", (Func<HttpContext, Task<IResult>>)(async c =>
         {
-            if (!PrivateAccounts.IsOwner(Current(c))) return Results.StatusCode(403);
             return Results.Ok((await accounts.List(c.RequestAborted))
                 .Where(a => a.Role == PrivateAccounts.Admin).OrderByDescending(PrivateAccounts.IsOwner).ThenBy(a => a.DisplayName)
                 .Select(AdministratorProfile).ToArray());
         }));
-        admin.MapPost("/administrators", async (CreateAdministrator input, HttpContext c) =>
+        owner.MapPost("/administrators", async (CreateAdministrator input, HttpContext c) =>
         {
-            if (!PrivateAccounts.IsOwner(Current(c))) return Results.StatusCode(403);
             return Results.Ok(AdministratorProfile(await accounts.CreateAdmin(input, c.RequestAborted)));
         });
-        admin.MapPut("/administrators/{id}/access", async (string id, AdministratorAccess input, HttpContext c) =>
+        owner.MapPut("/administrators/{id}/access", async (string id, AdministratorAccess input, HttpContext c) =>
         {
-            if (!PrivateAccounts.IsOwner(Current(c))) return Results.StatusCode(403);
             var account = await accounts.SetAdminAccess(id, input.Active, c.RequestAborted);
             return account is null ? Results.NotFound() : Results.Ok(AdministratorProfile(account));
         });
-        admin.MapGet("/preview-mail", async (HttpContext c) =>
+        owner.MapGet("/preview-mail", async (HttpContext c) =>
         {
             if (mailbox is null) return Results.NotFound();
             return Results.Ok(await mailbox.ReadRecent(c.RequestAborted));

@@ -34,9 +34,10 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private BlobDocument<SeasonPublication>? publicationCache;
     private const string welcomeKey = "welcome.json";
     private readonly SemaphoreSlim welcomeLock = new(1);
+    // Serialize saves and publishes within the single private app replica.
+    // Conditional Blob writes remain the authority across app revisions.
     private readonly SemaphoreSlim editLock = new(1);
     private WelcomePage? welcomeCache;
-    private string? welcomeRevision;
     private DateTimeOffset welcomeCheckedAt;
 
     // This separate document contains presentation text only. Public endpoints
@@ -52,7 +53,6 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             var document = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
             var saved = document?.Value ?? WelcomePage.Default;
             welcomeCache = saved with { Hero = saved.Hero ?? CalendarHero.Default };
-            welcomeRevision = document?.ETag.ToString();
             welcomeCheckedAt = time.GetUtcNow();
             return welcomeCache;
         }
@@ -67,7 +67,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             var document = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
             var saved = document?.Value ?? WelcomePage.Default;
             welcomeCache = saved with { Hero = saved.Hero ?? CalendarHero.Default };
-            welcomeRevision = document?.ETag.ToString();
+            var welcomeRevision = document?.ETag.ToString();
             welcomeCheckedAt = time.GetUtcNow();
             return new(welcomeCache.Heading, welcomeCache.Message, welcomeCache.Hero, welcomeRevision);
         }
@@ -89,6 +89,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         try
         {
             var current = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
+            string? welcomeRevision;
             if (current?.Value != value)
             {
                 if (current?.ETag.ToString() != input.Revision)

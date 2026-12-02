@@ -148,6 +148,8 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await coAdmin.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await coAdmin.GetAsync("/api/admin/administrators", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await coAdmin.GetAsync("/api/admin/preview-mail", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Put(admin, $"/api/admin/administrators/{bId}/access", new {active = false})).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await Post(coAdmin, "/api/admin/administrators", new { email = "other@example.test", displayName = "Not allowed" })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await Put(coAdmin, $"/api/admin/administrators/{ownerId}/access", new { active = false })).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await bob.GetAsync("/api/admin/administrators", ct)).StatusCode);

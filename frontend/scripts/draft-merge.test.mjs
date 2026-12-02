@@ -56,3 +56,10 @@ test('newly frozen days and whole-calendar removal never auto-merge',()=>{
  a.season.calendars.pop()
  assert.equal(mergeDraft(base,a,b).content,undefined)
 })
+
+test('a gift edit cannot be merged into a removed recipient calendar',()=>{
+ const base=draft(),a=clone(base),b=clone(base)
+ a.gifts.gift1={recipientId:'one',date:date(2),blockId:'gift',code:'fictional-a'}
+ b.season.calendars=b.season.calendars.filter(c=>c.recipientId!=='one')
+ assert.equal(mergeDraft(base,a,b).content,undefined)
+})
