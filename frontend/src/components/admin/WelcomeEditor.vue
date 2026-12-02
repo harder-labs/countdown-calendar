@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ApiError, errorMessage, request, defaultWelcome, defaultCalendarHero, type CalendarHero } from '../../api'
-type Welcome = {heading:string;message:string;hero:CalendarHero}
+type Welcome = {heading:string;message:string;hero:CalendarHero;revision?:string|null}
 const defaults:Welcome={...defaultWelcome,hero:defaultCalendarHero}
 const emit=defineEmits<{unauthorized:[]}>()
 const freshDefaults=()=>({...defaults,hero:{...defaults.hero}})
@@ -26,7 +26,8 @@ async function save() {
   }catch(e){handle(e)}
   finally{saving.value=false}
 }
-function reset(){welcome.value=freshDefaults();feedback.value='';error.value=''}
+function reset(){welcome.value={...freshDefaults(),revision:welcome.value.revision};feedback.value='';error.value=''}
+function reload(){if(window.confirm('Reload the saved welcome settings and discard your unsaved edits?'))void load()}
 onMounted(load)
 </script>
 <template>
@@ -59,6 +60,7 @@ onMounted(load)
         <div class="editor-toolbar">
           <button class="primary" type="submit" :disabled="saving||!welcome.heading.trim()||!welcome.message.trim()||!welcome.hero.title.trim()">{{saving?'Saving…':'Save welcome page'}}</button>
           <button type="button" class="secondary" :disabled="saving" @click="reset">Restore default text</button>
+          <button type="button" class="secondary" :disabled="saving" @click="reload">Reload saved settings</button>
           <a class="secondary media-external" href="/login" target="_blank" rel="noopener">Open sign-in page ↗</a>
         </div>
       </form>

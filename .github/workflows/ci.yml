@@ -27,6 +27,7 @@ jobs:
       - run: npm audit --prefix frontend --audit-level=moderate
       - run: node frontend/scripts/sync-guides.mjs --check
       - run: npm run validate-content --prefix frontend
+      - run: node --test frontend/scripts/draft-merge.test.mjs
       - run: npm run build --prefix frontend
       - run: dotnet restore backend/DayDropCal.slnx --locked-mode
       - name: Check NuGet security advisories

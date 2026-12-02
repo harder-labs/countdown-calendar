@@ -33,6 +33,12 @@ public sealed class BlobDocuments(BlobServiceClient service)
         catch (RequestFailedException ex) when (ex.Status == 404 && ex.ErrorCode == "BlobNotFound") { return null; }
     }
 
+    public async Task<string?> Version(string container, string key, CancellationToken ct)
+    {
+        try { return (await Container(container).GetBlobClient(key).GetPropertiesAsync(cancellationToken: ct)).Value.ETag.ToString(); }
+        catch (RequestFailedException ex) when (ex.Status == 404 && ex.ErrorCode == "BlobNotFound") { return null; }
+    }
+
     public async Task<bool> Write<T>(string container, string key, T value, ETag? previous = null, CancellationToken ct = default) where T : class =>
         (await WriteVersion(container, key, value, previous, ct)) is not null;
 

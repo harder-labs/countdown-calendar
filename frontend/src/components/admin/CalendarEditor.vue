@@ -6,6 +6,7 @@ import PhotoEditor, { type PhotoInput } from './PhotoEditor.vue'
 import PhotoGallery from '../PhotoGallery.vue'
 import EmbeddedMedia from '../EmbeddedMedia.vue'
 import { readAdminSession, removeAdminSession, writeAdminSession } from './admin-session'
+import { draftChanges, mergeDraft, same } from './draft-merge'
 
 type BlockType = 'message' | 'image' | 'gallery' | 'link' | 'video' | 'spotify' | 'trivia' | 'poll' | 'riddle' | 'gift' | 'email' | 'reveal'
 type Choice = { id: string; label: string }
@@ -43,9 +44,14 @@ const previewBusy = ref(false); const previewError = ref('')
 let previewController: AbortController | undefined
 let recoveryTimer: ReturnType<typeof setTimeout> | undefined
 const recoveryStatus = ref('')
+const concurrentNotice=ref('')
+let checkingVersions=false
+let checkTimer:ReturnType<typeof setInterval>|undefined
+let lastCheck=0
+let lastSaveRebased=false
 const recoveryKey = () => 'draft-' + props.year
 const locationKey = () => 'location-' + props.year
-type RecoveredDraft = { content: Content; revision: string | null }
+type RecoveredDraft = { content: Content; revision: string | null; base?:Content; fullSave?:boolean }
 type EditorLocation = { recipient: string; day: number; scrollY: number }
 let restored = false
 let recoveryEnabled = true
@@ -71,7 +77,8 @@ function discardRecovery() {
 function persistRecovery() {
   clearTimeout(recoveryTimer)
   if (!recoveryEnabled || !dirty.value || !draft.value || !snapshot.value) return
-  const ok = writeAdminSession(recoveryKey(), { content: draft.value, revision: snapshot.value.revision ?? null })
+  const recovered={content:draft.value,revision:snapshot.value.revision??null,fullSave:fullSaveRequired}
+  const ok=writeAdminSession(recoveryKey(),{...recovered,base:snapshot.value.content})||writeAdminSession(recoveryKey(),recovered)
   recoveryStatus.value = ok ? recoveryStatus.value || 'Unsaved edits are kept in this browser tab. Save your draft for durable storage.' : 'Browser recovery storage is unavailable. Save your draft before leaving.'
 }
 function rememberLocation() {
@@ -80,7 +87,7 @@ function rememberLocation() {
   writeAdminSession(locationKey(), { recipient: selected.value, day: day.value, scrollY: props.active ? window.scrollY : previous?.scrollY ?? 0 })
 }
 function checkpoint() { rememberLocation(); persistRecovery() }
-function onVisibility() { if (document.visibilityState === 'hidden') checkpoint() }
+function onVisibility() { if (document.visibilityState === 'hidden') checkpoint(); else void checkVersions() }
 function clearPreview() {
   previewController?.abort()
   previewController = undefined
@@ -93,6 +100,7 @@ function apply(s:Snapshot) {
   for(const c of draft.value.season.calendars)for(const d of Object.values(c.days))for(const b of d.blocks)b.requires??=null
   snapshot.value={...s,content:copy(draft.value)}
   fullSaveRequired=false
+  concurrentNotice.value=''
   dirty.value=false
   discardRecovery()
   clearPreview()
@@ -108,14 +116,24 @@ async function load(initial = !restored) {
     if (recovered?.content?.season?.year === props.year && Array.isArray(recovered.content.season.calendars)) {
       draft.value = recovered.content
       dirty.value = true
-      // Keep the original revision: an older tab must not overwrite another
-      // administrator's changes. Identical retry payloads are safe server-side.
       const conflict = (saved.revision ?? null) !== recovered.revision
-      snapshot.value = { ...snapshot.value!, revision: recovered.revision ?? undefined }
-      fullSaveRequired = conflict
-      recoveryStatus.value = conflict
-        ? 'Recovered unsaved edits from this tab; the server draft has changed. Save to check whether it is identical, or download a backup before reloading.'
-        : 'Recovered unsaved edits from this tab.'
+      if(conflict&&recovered.base&&!recovered.fullSave) {
+        const merged=mergeDraft(recovered.base,recovered.content,snapshot.value!.content,saved.frozenDays)
+        if(merged.content) {
+          draft.value=merged.content
+          dirty.value=!same(draft.value,snapshot.value!.content)
+          recoveryStatus.value='Recovered your unsaved edits and merged other administrators’ non-overlapping changes.'
+        }else{
+          snapshot.value={...snapshot.value!,revision:recovered.revision??undefined,content:recovered.base}
+          recoveryStatus.value='Recovered your edits. Another administrator changed the same items; save will check for conflicts.'
+        }
+      }else{
+        snapshot.value={...snapshot.value!,revision:recovered.revision??undefined}
+        fullSaveRequired=!!recovered.fullSave||conflict
+        recoveryStatus.value=conflict
+          ? 'Recovered unsaved edits; the shared draft has changed. Download a backup before reloading if saving reports a conflict.'
+          : 'Recovered unsaved edits from this tab.'
+      }
       persistRecovery()
     }
     if(initial) {
@@ -128,46 +146,51 @@ async function load(initial = !restored) {
     if(initial && props.active && location?.scrollY) requestAnimationFrame(() => window.scrollTo(0, location.scrollY))
   } catch(e){fail(e)} finally{busy.value=false}
 }
-// Calculate only changed doors/gift assignments against the loaded revision.
-function draftChanges(base:Content, next:Content) {
-  const previous = new Map(base.season.calendars.map(c=>[c.recipientId,c]))
-  const addedRecipients:string[] = []
-  const days:{recipientId:string;day:number;definition:{blocks:Block[]}}[] = []
-  const gifts:Record<string,Content['gifts'][string]|null> = {}
-  for (const calendar of next.season.calendars) {
-    const old = previous.get(calendar.recipientId)
-    if (!old) addedRecipients.push(calendar.recipientId)
-    for (const n of allDays) {
-      const definition = calendar.days[date(n)]!
-      if (JSON.stringify(definition) !== JSON.stringify(old?.days[date(n)] ?? {blocks:[]}))
-        days.push({recipientId:calendar.recipientId,day:n,definition})
-    }
-    previous.delete(calendar.recipientId)
-  }
-  // Full imports/restores use the original endpoint, including calendar removal.
-  if (previous.size) return undefined
-  for (const key of new Set([...Object.keys(base.gifts),...Object.keys(next.gifts)]))
-    if (JSON.stringify(base.gifts[key]) !== JSON.stringify(next.gifts[key])) gifts[key] = next.gifts[key] ?? null
-  return {addedRecipients,days,gifts}
+function conflictMessage(conflicts:{recipientId?:string;day?:number;reason:string}[]) {
+  const labels=conflicts.slice(0,4).map(c=>{
+    const name=props.recipients.find(a=>a.id===c.recipientId)?.displayName
+    return name&&c.day?name+' · December '+c.day:c.reason
+  })
+  return 'Another administrator changed '+labels.join(', ')+(conflicts.length>4?' and more':'')+'. Your edits are still here. Download a draft backup before reloading and resolving the overlapping changes.'
 }
 async function saveChanges(signal:AbortSignal):Promise<Snapshot> {
-  const next = draft.value!
-  const revision = snapshot.value?.revision ?? null
-  const full = () => request<Snapshot>('/admin/season/draft',{content:next,revision},'PUT',{signal,retryTransient:true})
-  const changes = !fullSaveRequired && snapshot.value ? draftChanges(snapshot.value.content,next) : undefined
-  if (!changes) return full()
-  try {
-    const metadata = await request<DraftMetadata>('/admin/season/draft',{revision,...changes},'PATCH',{signal,retryTransient:true})
-    return {...metadata,content:next}
-  } catch(e) {
-    // If the patch response was lost, the old revision will conflict. A full
-    // identical retry is accepted by the server; different content stays a conflict.
-    if (e instanceof ApiError && e.status===409 && !signal.aborted) return full()
-    throw e
+  const original=snapshot.value!
+  let base=original.content, next=draft.value!, revision=original.revision??null
+  const full=()=>request<Snapshot>('/admin/season/draft',{content:next,revision},'PUT',{signal,retryTransient:true})
+  if(fullSaveRequired||!draftChanges(base,next))return full()
+  for(let attempt=0;attempt<3;attempt++) {
+    const changes=draftChanges(base,next)!
+    try {
+      const metadata=await request<DraftMetadata>('/admin/season/draft',{revision,...changes},'PATCH',{signal,retryTransient:true})
+      return {...metadata,content:next}
+    }catch(e) {
+      if(!(e instanceof ApiError)||e.status!==409||signal.aborted)throw e
+      const latest=await request<Snapshot>('/admin/season/draft',undefined,'GET',{signal,retryTransient:false})
+      const merged=mergeDraft(base,next,latest.content,latest.frozenDays)
+      if(!merged.content)throw new Error(conflictMessage(merged.conflicts))
+      lastSaveRebased=true
+      if(same(merged.content,latest.content))return latest
+      base=latest.content;next=merged.content;revision=latest.revision??null
+    }
   }
+  throw new Error('The shared draft is changing rapidly. Your edits are still here; please try saving again.')
+}
+async function checkVersions() {
+  if(!restored||!props.active||document.visibilityState!=='visible'||busy.value||checkingVersions||!snapshot.value||Date.now()-lastCheck<10000)return
+  lastCheck=Date.now();checkingVersions=true
+  try {
+    const latest=await request<{revision?:string;publishedRevision?:string}>('/admin/season/versions',undefined,'GET',{retryTransient:false})
+    const changed=(latest.revision??null)!==(snapshot.value.revision??null)||(latest.publishedRevision??null)!==(snapshot.value.publishedRevision??null)
+    if(changed&&!busy.value&&props.active) {
+      if(dirty.value) concurrentNotice.value='Another administrator saved changes. Non-overlapping edits will merge when you save; overlapping edits will be protected.'
+      else {await load(false);concurrentNotice.value='Updated to the latest shared draft.'}
+    }
+  }catch(e){if(e instanceof ApiError&&e.status===401)emit('unauthorized')}
+  finally{checkingVersions=false}
 }
 async function save():Promise<boolean> {
   if (!draft.value || busy.value) return false
+  lastSaveRebased=false
   if (!dirty.value && snapshot.value?.revision) { feedback.value='Draft saved.';return true }
   persistRecovery()
   busy.value=true; error.value=''
@@ -179,7 +202,7 @@ async function save():Promise<boolean> {
   try {
     const saving = saveChanges(controller.signal)
     apply(await Promise.race([saving, deadline]))
-    feedback.value='Draft saved.'
+    feedback.value=lastSaveRebased?'Draft saved. Other administrators’ non-overlapping changes were merged.':'Draft saved.'
     return true
   } catch(e) {
     if(controller.signal.aborted) error.value='Saving timed out. Your edits are still here. Try Save draft again when connected.'
@@ -190,10 +213,12 @@ async function save():Promise<boolean> {
 }
 async function publish() {
   if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
+  lastSaveRebased=false
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
+  if(lastSaveRebased){lastSaveRebased=false;feedback.value='Draft merged. Review the shared draft, then click Publish calendars again.';return}
   busy.value=true;error.value=''
   try { const metadata=await request<DraftMetadata>('/admin/season/publish?metadataOnly=true',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null}); apply({...metadata,content:draft.value!}); feedback.value='Calendars published.' }
-  catch(e){fail(e)} finally {busy.value=false}
+  catch(e){if(e instanceof ApiError&&e.status===409)error.value='Another administrator saved or published changes. Reload and review the shared draft before publishing.';else fail(e)} finally {busy.value=false}
 }
 function mark() {
   dirty.value=true
@@ -347,14 +372,16 @@ watch(()=>props.recipients,()=>{if(restored && !props.recipients.some(a=>a.id===
 watch(selected,()=>{progress.value=undefined})
 watch([selected,day],()=>{clearPreview();completed.value=[];sent.value=[];startedVideos.value=[];rememberLocation()})
 watch([completed,sent,startedVideos],clearPreview,{deep:true})
-watch(()=>props.active,active=>{if(!active)checkpoint()})
+watch(()=>props.active,active=>{if(!active)checkpoint();else void checkVersions()})
 onMounted(()=>{
+  checkTimer=setInterval(checkVersions,30000)
   void load(true)
   window.addEventListener('beforeunload',beforeUnload)
   window.addEventListener('pagehide',checkpoint)
   document.addEventListener('visibilitychange',onVisibility)
 })
 onUnmounted(()=>{
+  clearInterval(checkTimer)
   clearTimeout(recoveryTimer)
   clearPreview()
   window.removeEventListener('beforeunload',beforeUnload)
@@ -369,6 +396,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
       <div><p class="eyebrow">Create your calendar · {{ year }}</p><h2>Calendar studio</h2><p class="muted small">{{ dirty ? 'Unsaved draft changes' : snapshot?.publishedRevision ? 'Calendars published · edit your draft' : 'Draft saved privately · not yet published' }}</p></div>
       <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load()">Reload draft</button></div>
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
+      <p v-if="concurrentNotice" class="muted small" role="status">{{concurrentNotice}}</p>
       <p v-if="recoveryStatus" class="muted small" role="status">{{ recoveryStatus }}</p>
       <div class="editor-toolbar field-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Download draft backup</button><label class="input-label small">Restore draft backup (.json)<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
       <p class="muted small">Draft exports contain private gifts and content. Keep them out of public source control.</p>

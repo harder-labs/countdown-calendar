@@ -5,19 +5,20 @@ import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
 import InvitationDialog from '../components/admin/InvitationDialog.vue'
 import WelcomeEditor from '../components/admin/WelcomeEditor.vue'
+import AdministratorEditor from '../components/admin/AdministratorEditor.vue'
 import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
-import { clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
+import { bindAdminSession, clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
 interface Recipient {
   id: string; email: string; displayName: string; timeZone: string; active: boolean
-  isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
+  isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number; profileRevision: number
 }
 const router = useRouter()
-type AdminTab = 'calendar'|'recipients'|'welcome'|'mail'
+type AdminTab = 'calendar'|'recipients'|'welcome'|'administrators'|'mail'
 const studioVisited=ref(false)
 const ready = ref(false); const year = ref(2026); const tab = ref<AdminTab>('calendar')
 const editor = ref<InstanceType<typeof CalendarEditor>>()
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
-const preview = ref(false)
+const preview = ref(false); const isOwner=ref(false)
 const mailbox = ref<{email:string; subject:string; text:string; sentAt:string}[]>([])
 async function loadMail() { try { mailbox.value = await request('/admin/preview-mail'); tab.value = 'mail' } catch (e) { handle(e) } }
 function signInLink(message: string) {
@@ -41,11 +42,12 @@ function handle(e: unknown) {
 async function load() {
   loading.value = true; error.value = ''
   try {
-    const me = await request<{year:number;preview:boolean}>('/admin/me'); year.value = me.year; preview.value = me.preview
+    const me = await request<{id:string;year:number;preview:boolean;isOwner:boolean}>('/admin/me'); year.value = me.year; preview.value = me.preview; isOwner.value=me.isOwner
+    bindAdminSession(me.id,me.isOwner)
     recipients.value = await request<Recipient[]>('/admin/recipients')
     if (!ready.value) {
       const remembered = readAdminSession<AdminTab>('tab')
-      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'welcome' || remembered === 'mail' && preview.value) tab.value = remembered
+      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'welcome' || remembered === 'administrators' && isOwner.value || remembered === 'mail' && preview.value) tab.value = remembered
       if (tab.value === 'mail') void loadMail()
     }
     if (tab.value === 'calendar') studioVisited.value = true
@@ -81,7 +83,16 @@ function save(a: Recipient, event: SubmitEvent) {
   if (busy.value) return
   const fields = new FormData(event.currentTarget as HTMLFormElement)
   a.displayName = String(fields.get('displayName') ?? a.displayName).trim()
-  return act(() => request<Recipient>('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.')
+  return act(() => request<Recipient>('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail, profileRevision:a.profileRevision??0 }, 'PUT'), 'Recipient saved.')
+}
+async function refreshRecipients() {
+  if(busy.value||!window.confirm('Refresh the recipient list? Unsaved recipient settings will be discarded; calendar draft edits are kept.'))return
+  busy.value=true;error.value='';feedback.value=''
+  try {
+    recipients.value=await request<Recipient[]>('/admin/recipients')
+    for(const a of recipients.value)clocks[a.id]=a.testNow?.slice(0,16)??''
+    feedback.value='Recipient list refreshed.'
+  }catch(e){handle(e)}finally{busy.value=false}
 }
 function clock(a: Recipient) { return act(() => request<Recipient>('/admin/recipients/' + a.id + '/test-clock', { testNow: instant(clocks[a.id] ?? '') }), 'Test clock updated.') }
 function action(a: Recipient, name: 'reset' | 'revoke') {
@@ -106,8 +117,9 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
-    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button class="primary" :aria-pressed="tab==='welcome'" @click="tab='welcome'">Welcome page</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
+    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button class="primary" :aria-pressed="tab==='welcome'" @click="tab='welcome'">Welcome page</button><button v-if="isOwner" class="primary" :aria-pressed="tab==='administrators'" @click="tab='administrators'">Administrators</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
     <CalendarEditor v-if="ready && studioVisited" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
+    <AdministratorEditor v-if="tab==='administrators' && ready && isOwner" @unauthorized="router.replace('/admin/login')"/>
     <WelcomeEditor v-if="tab==='welcome' && ready" @unauthorized="router.replace('/admin/login')"/>
     <template v-if="tab==='mail'">
       <article class="block"><h2>Fictional preview mailbox</h2><p>Only this administrator can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>
@@ -116,6 +128,7 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <template v-if="tab==='recipients'">
     <article class="block">
       <h2>Create a recipient</h2>
+      <button type="button" class="secondary" :disabled="busy" @click="refreshRecipients">Refresh recipient list</button>
       <form class="admin-fields" @submit.prevent="create">
         <label class="input-label" for="recipient-display-name">Display name<input id="recipient-display-name" name="displayName" v-model="input.displayName" type="text" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100"/></label>
         <label class="input-label" for="recipient-email">Email address<input id="recipient-email" name="email" v-model="input.email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254"/></label>

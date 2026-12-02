@@ -478,10 +478,10 @@ async function setup(admin) {
       assert.equal(account.isTest,true)
       await post(admin, preview, `/api/admin/recipients/${account.id}/reset`, {})
       await post(admin, preview, `/api/admin/recipients/${account.id}/test-clock`, {testNow})
-      account = await api(admin, preview, `/api/admin/recipients/${account.id}`, {method:'PUT', data:{displayName,timeZone,active:true,automaticEmail:auto}})
+      account = await api(admin, preview, `/api/admin/recipients/${account.id}`, {method:'PUT', data:{displayName,timeZone,active:true,automaticEmail:auto,profileRevision:account.profileRevision??0}})
     } else {
       account = await post(admin,preview,'/api/admin/recipients',{email,displayName,timeZone,isTest:true,testNow})
-      account = await api(admin,preview,`/api/admin/recipients/${account.id}`,{method:'PUT',data:{displayName,timeZone,active:true,automaticEmail:auto}})
+      account = await api(admin,preview,`/api/admin/recipients/${account.id}`,{method:'PUT',data:{displayName,timeZone,active:true,automaticEmail:auto,profileRevision:account.profileRevision??0}})
     }
     recipients.push({...account,auto,label})
   }
@@ -629,6 +629,130 @@ async function verifyDoor(recipient, session, day) {
   log(`PASS ${label}: ${visible.length} visible blocks, ${completed.size} completed gates, ${exhausted.size} exhausted.`)
 }
 
+async function testConcurrentAdministrators(owner,ownerPage) {
+  const recipient=(await api(owner,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test')
+  assert.ok(recipient?.isTest,'Concurrent admin testing requires the fictional QA Studio recipient.')
+  const initialDraft=await api(owner,preview,'/api/admin/season/draft')
+  const initialWelcome=await api(owner,preview,'/api/admin/welcome')
+  const original=initialDraft.content.season.calendars.find(c=>c.recipientId===recipient.id)
+  assert.ok(original)
+  const touched=[20,21,22]
+  assert.ok(touched.every(n=>!(initialDraft.frozenDays[recipient.id]??[]).includes(n)))
+  let coAdmin, coPage, coId
+  try {
+    await ownerPage.goto(url(preview,'/admin'))
+    await ownerPage.getByRole('button',{name:'Administrators',exact:true}).click()
+    const existing=(await api(owner,preview,'/api/admin/administrators')).find(a=>a.email===recipient.email)
+    if(existing){
+      coId=existing.id
+      if(!existing.active)await api(owner,preview,'/api/admin/administrators/'+coId+'/access',{method:'PUT',data:{active:true}})
+      await ownerPage.getByRole('button',{name:'Refresh administrators'}).click()
+    }else{
+      await ownerPage.getByLabel('Display name',{exact:true}).fill('QA Co-administrator')
+      await ownerPage.getByLabel('Email address',{exact:true}).fill(recipient.email)
+      await ownerPage.getByRole('button',{name:'Add administrator',exact:true}).click()
+      await ownerPage.getByText('Administrator added. Share the sign-in link below.',{exact:true}).waitFor()
+      coId=(await api(owner,preview,'/api/admin/administrators')).find(a=>a.email===recipient.email).id
+    }
+    assert.notEqual(coId,recipient.id)
+    coAdmin=await browser.newContext({viewport:{width:390,height:844}})
+    coPage=await coAdmin.newPage();track(coPage)
+    await coPage.goto(url(preview,'/admin/login'))
+    await coPage.getByLabel('Email address',{exact:true}).fill(recipient.email)
+    await coPage.getByRole('button',{name:'Email me a sign-in link'}).click()
+    await coPage.getByRole('heading',{name:'Check your inbox',exact:true}).waitFor()
+    const messages=await api(owner,preview,'/api/admin/preview-mail')
+    const mail=messages.find(m=>m.email===recipient.email&&m.subject.includes('sign-in link')&&m.text.includes('purpose=admin'))
+    assert.ok(mail)
+    const link=mail.text.split(/\s+/).find(t=>t.startsWith(preview+'/auth/confirm#'))
+    await confirm(coPage,link,'**/admin')
+    assert.equal((await api(coAdmin,preview,'/api/admin/me')).isOwner,false)
+    assert.equal(await coPage.getByRole('button',{name:'Administrators',exact:true}).count(),0)
+    await api(coAdmin,preview,'/api/admin/administrators',{expected:403})
+    const studio=async page=>{
+      await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+      await page.getByLabel('Recipient',{exact:true}).selectOption(recipient.id)
+      await page.locator('.editor-days button').first().waitFor()
+    }
+    await Promise.all([studio(ownerPage),studio(coPage)])
+    const edit=async(page,n,value)=>{
+      await page.locator('.editor-days button').nth(n-1).click()
+      const field=page.locator('.editor-card').first().getByLabel('Message',{exact:true})
+      if(!await field.count()){
+        await page.getByLabel('Content type',{exact:true}).selectOption('message')
+        await page.getByRole('button',{name:'Add item',exact:true}).click()
+      }
+      await field.fill(value)
+      return field
+    }
+    const save=page=>page.getByRole('button',{name:'Save draft',exact:true}).click()
+    const reload=async page=>{
+      await page.getByRole('button',{name:'Reload draft',exact:true}).click()
+      await page.getByRole('button',{name:'Save draft',exact:true}).waitFor()
+    }
+    await edit(ownerPage,20,'Fictional owner edit')
+    await edit(coPage,21,'Fictional co-admin edit')
+    await save(ownerPage)
+    await ownerPage.getByText('Draft saved.',{exact:true}).waitFor()
+    await save(coPage)
+    await coPage.getByText(/Other administrators’ non-overlapping changes were merged/).waitFor()
+    let shared=(await api(owner,preview,'/api/admin/season/draft')).content.season.calendars.find(c=>c.recipientId===recipient.id)
+    assert.equal(shared.days[date(20)].blocks[0].text,'Fictional owner edit')
+    assert.equal(shared.days[date(21)].blocks[0].text,'Fictional co-admin edit')
+    await reload(ownerPage);await reload(coPage)
+    await edit(ownerPage,22,'Fictional same day owner')
+    const unsaved=await edit(coPage,22,'Fictional same day co-admin')
+    await save(ownerPage)
+    await ownerPage.getByText('Draft saved.',{exact:true}).waitFor()
+    await save(coPage)
+    await coPage.getByText(/Another administrator changed.*December 22/).waitFor()
+    assert.equal(await unsaved.inputValue(),'Fictional same day co-admin')
+    shared=(await api(owner,preview,'/api/admin/season/draft')).content.season.calendars.find(c=>c.recipientId===recipient.id)
+    assert.equal(shared.days[date(22)].blocks[0].text,'Fictional same day owner')
+    await coPage.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')))
+    const accept=dialog=>dialog.accept();coPage.on('dialog',accept)
+    try{await coPage.reload()}finally{coPage.off('dialog',accept)}
+    await coPage.getByText(/Recovered your edits/).waitFor()
+    assert.equal(await coPage.locator('.editor-card').first().getByLabel('Message',{exact:true}).inputValue(),'Fictional same day co-admin')
+    coPage.once('dialog',dialog=>dialog.accept());await reload(coPage)
+    await ownerPage.getByRole('button',{name:'Welcome page',exact:true}).click()
+    await coPage.getByRole('button',{name:'Welcome page',exact:true}).click()
+    await ownerPage.getByLabel('Welcome heading',{exact:true}).fill('Fictional owner welcome')
+    await coPage.getByLabel('Welcome heading',{exact:true}).fill('Fictional co-admin welcome')
+    await ownerPage.getByRole('button',{name:'Save welcome page',exact:true}).click()
+    await ownerPage.getByText('Welcome page saved.',{exact:true}).waitFor()
+    await coPage.getByRole('button',{name:'Save welcome page',exact:true}).click()
+    await coPage.getByText(/Another administrator saved the welcome page/).waitFor()
+    assert.equal(await coPage.getByLabel('Welcome heading',{exact:true}).inputValue(),'Fictional co-admin welcome')
+    log('Concurrent administrators: distinct desktop/mobile sessions, separate recipient identity, automatic disjoint-door merge, protected overlapping door and welcome edits, and tab-local recovery verified.')
+  }finally{
+    const current=await api(owner,preview,'/api/admin/season/draft')
+    const calendar=current.content.season.calendars.find(c=>c.recipientId===recipient.id)
+    const restore=touched.filter(n=>JSON.stringify(calendar.days[date(n)])!==JSON.stringify(original.days[date(n)])).map(n=>({recipientId:recipient.id,day:n,definition:original.days[date(n)]}))
+    if(restore.length)await api(owner,preview,'/api/admin/season/draft',{method:'PATCH',data:{revision:current.revision,addedRecipients:[],days:restore,gifts:{}}})
+    const latestWelcome=await api(owner,preview,'/api/admin/welcome')
+    await api(owner,preview,'/api/admin/welcome',{method:'PUT',data:{...initialWelcome,revision:latestWelcome.revision??null}})
+    if(coId){
+      await ownerPage.getByRole('button',{name:'Administrators',exact:true}).click()
+      const row=ownerPage.locator('.administrator-row').filter({hasText:recipient.email})
+      await row.waitFor()
+      if(await row.getByRole('button',{name:'Remove access',exact:true}).count()){
+        ownerPage.once('dialog',dialog=>dialog.accept())
+        await row.getByRole('button',{name:'Remove access',exact:true}).click()
+        await row.getByRole('button',{name:'Restore access',exact:true}).waitFor()
+      }
+      if(coAdmin){
+        await api(coAdmin,preview,'/api/admin/me',{expected:401})
+        await coPage.goto(url(preview,'/admin'))
+        await coPage.getByRole('heading',{name:'Administrator sign in',exact:true}).waitFor()
+        await coAdmin.close()
+      }
+      assert.equal((await api(owner,preview,'/api/admin/me')).isOwner,true)
+      log('Owner removal revokes the co-administrator session while the owner remains signed in.')
+    }
+  }
+}
+
 async function testWelcome(admin,page) {
   const original=await api(admin,preview,'/api/admin/welcome')
   assert.ok(typeof original.heading==='string' && original.hero,'Welcome settings must be returned as JSON')
@@ -679,7 +803,8 @@ async function testWelcome(admin,page) {
     } finally {await session.context.close()}
     log('Welcome settings: personalized sign-in and recipient hero, public-only projection, discreet admin link, no link after requesting email, footer credit, and desktop door spacing verified.')
   } finally {
-    await api(admin,preview,'/api/admin/welcome',{method:'PUT',data:original})
+    const latest=await api(admin,preview,'/api/admin/welcome')
+    await api(admin,preview,'/api/admin/welcome',{method:'PUT',data:{...original,revision:latest.revision??null}})
     await anon.close()
   }
 }
@@ -988,7 +1113,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_WELCOME_ONLY === '1') {
+  if(process.env.COUNTDOWN_MULTI_ADMIN_ONLY === '1') {
+    assert.ok(preview,'Concurrent administrator testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testConcurrentAdministrators(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_WELCOME_ONLY === '1') {
     assert.ok(preview,'Welcome-only testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testWelcome(context,page)

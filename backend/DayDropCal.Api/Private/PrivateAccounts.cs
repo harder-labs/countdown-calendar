@@ -19,6 +19,7 @@ public sealed class Account
     public bool IsTest { get; init; }
     public DateTimeOffset? TestNow { get; set; }
     public int ProgressVersion { get; set; }
+    public int ProfileRevision { get; set; }
     public bool AutomaticEmail { get; set; } = true;
     public bool ReminderEmail { get; set; }
     public bool ReminderPush { get; set; }
@@ -31,7 +32,9 @@ public sealed record LinkRequest(string? Email, string? Purpose, string? ReturnP
 public sealed record ExchangeRequest(string? Token, string? Purpose);
 public sealed record ExchangeResult(string AccountId, string Secret, string ReturnPath, DateTimeOffset ExpiresAt, string Role);
 public sealed record CreateRecipient(string? Email, string? DisplayName, string? TimeZone, bool IsTest = false, DateTimeOffset? TestNow = null);
-public sealed record UpdateRecipient(string? DisplayName, string? TimeZone, bool Active, bool AutomaticEmail);
+public sealed record UpdateRecipient(string? DisplayName, string? TimeZone, bool Active, bool AutomaticEmail, int? ProfileRevision = null);
+public sealed record CreateAdministrator(string? Email, string? DisplayName);
+public sealed record AdministratorAccess(bool Active);
 public sealed record SetTestClock(DateTimeOffset? TestNow);
 
 public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options, IEmailSender email, TimeProvider time, ILogger<PrivateAccounts> logger)
@@ -41,6 +44,8 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     public const string Admin = "admin";
     private static string Key(string id) => $"accounts/{id}.json";
     private static string EmailKey(string email) => "recipient-index/" + Hash(email) + ".json";
+    private static string AdminEmailKey(string email) => "admin-index/" + Hash(email) + ".json";
+    public static bool IsOwner(Account account) => account.Role == Admin && account.Id == BootstrapId;
 
     public async Task InitializeAsync()
     {
@@ -100,7 +105,9 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     {
         var normalized = NormalizeEmail(request.Email);
         if (normalized is null || !ValidRole(request.Purpose)) return;
-        var accountId = request.Purpose == Admin ? BootstrapId : (await blobs.Read<AccountIndex>("state", EmailKey(normalized), ct))?.Value.AccountId;
+        var accountId = request.Purpose == Admin
+            ? normalized == options.AdminEmail ? BootstrapId : (await blobs.Read<AccountIndex>("state", AdminEmailKey(normalized), ct))?.Value.AccountId
+            : (await blobs.Read<AccountIndex>("state", EmailKey(normalized), ct))?.Value.AccountId;
         if (accountId is null) return;
         var account = (await blobs.Read<Account>("state", Key(accountId), ct))?.Value;
         if (account is null || !account.Active || account.Role != request.Purpose || account.Email != normalized) return;
@@ -184,6 +191,44 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         context.Response.Cookies.Delete(CookieName(role), CookieOptions());
     }
 
+    public async Task<Account> CreateAdmin(CreateAdministrator input, CancellationToken ct)
+    {
+        var address = NormalizeEmail(input.Email) ?? throw new CalendarRuleException("Enter a valid email.");
+        if (options.PreviewMode && !address.EndsWith(".test", StringComparison.Ordinal))
+            throw new CalendarRuleException("Use a fictional .test email in this preview.");
+        if (string.IsNullOrWhiteSpace(input.DisplayName) || input.DisplayName.Length > 100)
+            throw new CalendarRuleException("Enter the administrator's display name.");
+        if (address == options.AdminEmail) throw new CalendarRuleException("That email is already the owner.", 409);
+        // Administrator and recipient indexes are intentionally separate.
+        var id = await blobs.Change<AccountIndex, string>("state", AdminEmailKey(address), current =>
+        {
+            if (current is not null) return (null, current.AccountId);
+            var randomId = Guid.NewGuid().ToString("N");
+            return (new AccountIndex(randomId), randomId);
+        }, ct);
+        var account = new Account { Id = id, Email = address, DisplayName = input.DisplayName.Trim(), Role = Admin };
+        if (!await blobs.Write("state", Key(id), account, ct: ct))
+            throw new CalendarRuleException("That administrator already exists. Restore access if it was removed.", 409);
+        return account;
+    }
+
+    public async Task<Account?> SetAdminAccess(string id, bool active, CancellationToken ct)
+    {
+        if (!ValidId(id)) return null;
+        if (id == BootstrapId) throw new CalendarRuleException("The owner cannot be removed.", 409);
+        return await blobs.Change<Account, Account?>("state", Key(id), current =>
+        {
+            if (current is null || current.Role != Admin) return (null, null);
+            if (current.Active == active) return (null, current);
+            current.Active = active;
+            // A restored administrator must request a fresh sign-in link.
+            current.Link = null;
+            current.Sessions.Clear();
+            current.LinkRequests.Clear();
+            return (current, current);
+        }, ct);
+    }
+
     public async Task<Account> Create(CreateRecipient input, CancellationToken ct)
     {
         var emailAddress = NormalizeEmail(input.Email) ?? throw new CalendarRuleException("Enter a valid email.");
@@ -208,9 +253,16 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
         ValidateProfile(input.DisplayName, input.TimeZone);
         return await ChangeRecipient(id, current =>
         {
+            var name = input.DisplayName!.Trim();
+            var identical = current.DisplayName == name && current.TimeZone == input.TimeZone
+                && current.Active == input.Active && current.AutomaticEmail == input.AutomaticEmail;
+            if (identical) return;
+            if (current.ProfileRevision != (input.ProfileRevision ?? 0))
+                throw new CalendarRuleException("Another administrator or the recipient changed these settings. Refresh the recipient list before saving.", 409);
             if (!current.IsTest && current.TimeZone != input.TimeZone && time.GetUtcNow() >= new DateTimeOffset(options.Year, 12, 1, 0, 0, 0, TimeSpan.Zero).AddDays(-1))
                 throw new CalendarRuleException("A live recipient's time zone is frozen during the season.", 409);
-            current.DisplayName = input.DisplayName!.Trim();
+            current.DisplayName = name;
+            current.ProfileRevision = checked(current.ProfileRevision + 1);
             current.TimeZone = input.TimeZone!;
             current.Active = input.Active;
             current.AutomaticEmail = input.AutomaticEmail;
@@ -231,7 +283,12 @@ public sealed class PrivateAccounts(BlobDocuments blobs, PrivateOptions options,
     {
         current.Link = null; current.Sessions.Clear();
     }, ct);
-    public Task<Account?> SetAutomaticEmail(string id, bool enabled, CancellationToken ct) => ChangeRecipient(id, current => current.AutomaticEmail = enabled, ct);
+    public Task<Account?> SetAutomaticEmail(string id, bool enabled, CancellationToken ct) => ChangeRecipient(id, current =>
+    {
+        if (current.AutomaticEmail == enabled) return;
+        current.AutomaticEmail = enabled;
+        current.ProfileRevision = checked(current.ProfileRevision + 1);
+    }, ct);
 
     public Task<Account?> SetReminders(string id, bool email, bool push, CancellationToken ct) => ChangeRecipient(id, current =>
     {

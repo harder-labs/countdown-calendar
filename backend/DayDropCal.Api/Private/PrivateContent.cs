@@ -7,6 +7,7 @@ namespace DayDropCal.Api.Private;
 public sealed record PublishedSnapshot(SeasonPublication Content, string Revision, ETag ETag);
 public sealed record DraftSnapshot(SeasonPublication Content, string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record SaveDraftRequest(SeasonPublication Content, string? Revision);
+public sealed record DraftVersions(string? Revision, string? PublishedRevision);
 public sealed record DraftMetadata(string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record DraftDayChange(string RecipientId, int Day, DayDefinition Definition);
 public sealed record PatchDraftRequest(string? Revision, IReadOnlyList<string> AddedRecipients, IReadOnlyList<DraftDayChange> Days, Dictionary<string, GiftAssignment?> Gifts);
@@ -21,6 +22,8 @@ public sealed record WelcomePage(string Heading, string Message, CalendarHero? H
     public static WelcomePage Default { get; } = new("A little magic to get started", "Enter your email address to receive a one-time sign-in link. No password needed.", CalendarHero.Default);
 }
 
+public sealed record WelcomeSettings(string Heading, string Message, CalendarHero? Hero, string? Revision);
+
 public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null, string[]? StartedVideos = null);
 
 public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time)
@@ -31,7 +34,9 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private BlobDocument<SeasonPublication>? publicationCache;
     private const string welcomeKey = "welcome.json";
     private readonly SemaphoreSlim welcomeLock = new(1);
+    private readonly SemaphoreSlim editLock = new(1);
     private WelcomePage? welcomeCache;
+    private string? welcomeRevision;
     private DateTimeOffset welcomeCheckedAt;
 
     // This separate document contains presentation text only. Public endpoints
@@ -44,15 +49,32 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         {
             if (welcomeCache is not null && time.GetUtcNow() - welcomeCheckedAt < TimeSpan.FromSeconds(30))
                 return welcomeCache;
-            var saved = (await blobs.Read<WelcomePage>("content", welcomeKey, ct))?.Value ?? WelcomePage.Default;
+            var document = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
+            var saved = document?.Value ?? WelcomePage.Default;
             welcomeCache = saved with { Hero = saved.Hero ?? CalendarHero.Default };
+            welcomeRevision = document?.ETag.ToString();
             welcomeCheckedAt = time.GetUtcNow();
             return welcomeCache;
         }
         finally { welcomeLock.Release(); }
     }
 
-    public async Task<WelcomePage> SaveWelcome(WelcomePage input, CancellationToken ct)
+    public async Task<WelcomeSettings> AdminWelcome(CancellationToken ct)
+    {
+        await welcomeLock.WaitAsync(ct);
+        try
+        {
+            var document = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
+            var saved = document?.Value ?? WelcomePage.Default;
+            welcomeCache = saved with { Hero = saved.Hero ?? CalendarHero.Default };
+            welcomeRevision = document?.ETag.ToString();
+            welcomeCheckedAt = time.GetUtcNow();
+            return new(welcomeCache.Heading, welcomeCache.Message, welcomeCache.Hero, welcomeRevision);
+        }
+        finally { welcomeLock.Release(); }
+    }
+
+    public async Task<WelcomeSettings> SaveWelcome(WelcomeSettings input, CancellationToken ct)
     {
         if (input.Heading is not { Length: > 0 and <= 120 } || string.IsNullOrWhiteSpace(input.Heading)
             || input.Heading.Any(char.IsControl) || input.Message is not { Length: > 0 and <= 2000 } || string.IsNullOrWhiteSpace(input.Message))
@@ -66,10 +88,18 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         await welcomeLock.WaitAsync(ct);
         try
         {
-            await blobs.Change<WelcomePage, bool>("content", welcomeKey, current => (current == value ? null : value, true), ct);
+            var current = await blobs.Read<WelcomePage>("content", welcomeKey, ct);
+            if (current?.Value != value)
+            {
+                if (current?.ETag.ToString() != input.Revision)
+                    throw new CalendarRuleException("Another administrator saved the welcome page. Your edits have not been overwritten.", 409);
+                var revision = await blobs.WriteVersion("content", welcomeKey, value, current?.ETag, ct) ?? throw new StorageConflictException();
+                welcomeRevision = revision.ToString();
+            }
+            else welcomeRevision = current!.ETag.ToString();
             welcomeCache = value;
             welcomeCheckedAt = time.GetUtcNow();
-            return value;
+            return new(value.Heading, value.Message, value.Hero, welcomeRevision);
         }
         finally { welcomeLock.Release(); }
     }
@@ -91,6 +121,13 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         return new(current.Value, current.ETag.ToString(), current.ETag);
     }
 
+    public async Task<DraftVersions> Versions(CancellationToken ct)
+    {
+        var draft = blobs.Version("content", draftKey, ct);
+        var published = blobs.Version("content", publicationKey, ct);
+        return new(await draft, await published);
+    }
+
     public async Task<DraftSnapshot> Draft(CancellationToken ct)
     {
         var published = await Published(ct);
@@ -100,6 +137,13 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     }
 
     public async Task<DraftSnapshot> Save(SaveDraftRequest request, CancellationToken ct)
+    {
+        await editLock.WaitAsync(ct);
+        try { return await SaveCore(request, ct); }
+        finally { editLock.Release(); }
+    }
+
+    private async Task<DraftSnapshot> SaveCore(SaveDraftRequest request, CancellationToken ct)
     {
         await ValidateDraft(request.Content, ct);
         var existing = await blobs.Read<SeasonPublication>("content", draftKey, ct);
@@ -119,6 +163,13 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     // Keep Blob storage and the full draft format unchanged; only send edited
     // doors/assignments over the browser connection for ordinary saves.
     public async Task<DraftMetadata> Patch(PatchDraftRequest request, CancellationToken ct)
+    {
+        await editLock.WaitAsync(ct);
+        try { return await PatchCore(request, ct); }
+        finally { editLock.Release(); }
+    }
+
+    private async Task<DraftMetadata> PatchCore(PatchDraftRequest request, CancellationToken ct)
     {
         var existing = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         if (existing?.ETag.ToString() != request.Revision) throw new StorageConflictException();
@@ -156,6 +207,13 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     }
 
     public async Task<DraftSnapshot> Publish(PublishDraftRequest request, CancellationToken ct)
+    {
+        await editLock.WaitAsync(ct);
+        try { return await PublishCore(request, ct); }
+        finally { editLock.Release(); }
+    }
+
+    private async Task<DraftSnapshot> PublishCore(PublishDraftRequest request, CancellationToken ct)
     {
         var draft = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         if (draft is null || draft.ETag.ToString() != request.Revision) throw new StorageConflictException();

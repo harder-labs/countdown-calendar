@@ -211,7 +211,15 @@ After publishing, open **Recipients & test calendars** and choose **Send invitat
 - On Android, open the site in Chrome and use Install app or Add to Home screen when offered.
 - Test notifications and email on your own device before inviting everyone. For a practice calendar, set the simulated time, open the published door as that recipient, then reset practice progress when needed.
 
-### 6. Keep a backup and update safely
+### 6. Work together with another administrator
+
+The original administrator is the **owner**. Sign in as the owner, open the **Administrators** tab, and add the other person's name and email. Share the administrator sign-in link shown there. They use their own passwordless email sign-in; they do not need an Azure account. The same email can also have a separate recipient calendar.
+
+Additional administrators can author, preview, save, publish, manage recipients and invitations, and customize the welcome page. Only the owner can add, remove or restore administrator access. Removing access signs that administrator out on all devices and invalidates outstanding sign-in links. The owner cannot be removed.
+
+Multiple administrators share one draft. Work on different doors when possible. The studio checks for other saves while it is open, refreshes a clean draft, and merges non-overlapping edits when you save. If two administrators change the same door or gift, the second save reports a conflict and preserves the unsaved edits. Download a draft backup before reloading and resolving the overlapping changes. Welcome-page and recipient settings also reject stale saves. Publishing requires the latest shared draft; review other administrators' changes before publishing.
+
+### 7. Keep a backup and update safely
 
 Download a draft backup from Calendar studio for a private JSON export. This includes content and gift assignments, not the photo bytes; back up the private media and state storage separately. Never commit the export or real photos to GitHub. Use **Restore draft backup (.json)** only with the matching storage account; restoring changes the draft only until you publish. You can use the recipient card to disable sign-in or sign a person out everywhere.
 

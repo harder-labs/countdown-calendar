@@ -20,3 +20,11 @@ export function clearAdminSession() {
     }
   } catch { /* Storage may be unavailable. */ }
 }
+
+// Preserve legacy owner recovery on the first upgrade, but never restore
+// another administrator's tab-local edits after an account switch.
+export function bindAdminSession(accountId:string, isOwner:boolean) {
+  const previous=readAdminSession<string>('account')
+  if (previous ? previous!==accountId : !isOwner) clearAdminSession()
+  writeAdminSession('account',accountId)
+}

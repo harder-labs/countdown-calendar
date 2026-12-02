@@ -66,6 +66,12 @@ public sealed class PrivateIntegrationTests
             var admin = attempts[0].IsSuccessStatusCode ? admin1 : admin2;
             Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            var ownerMe = await Json(await admin.GetAsync("/api/admin/me", ct));
+            Assert.True(ownerMe.GetProperty("isOwner").GetBoolean());
+            var ownerId = ownerMe.GetProperty("id").GetString()!;
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/admin/administrators", ct)).StatusCode);
+            Assert.Single((await Json(await admin.GetAsync("/api/admin/administrators", ct))).EnumerateArray());
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, $"/api/admin/administrators/{ownerId}/access", new { active = false })).StatusCode);
             var initialAdminWelcome = await Json(await admin.GetAsync("/api/admin/welcome", ct));
             Assert.Equal(CalendarHero.Default.Title, initialAdminWelcome.GetProperty("hero").GetProperty("title").GetString());
             var customWelcome = new WelcomePage("Welcome to a fictional calendar", "Sign in with your email.", new("Fictional private tagline", "Our fictional", "Countdown", "Fictional private description"));
@@ -125,6 +131,38 @@ public sealed class PrivateIntegrationTests
             await RequestLink(bob, "bob@example.test", "recipient");
             var bLogin = await Post(bob, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "recipient" });
             Assert.Equal(HttpStatusCode.OK, bLogin.StatusCode);
+            // One email can be a recipient and an administrator independently.
+            var newAdmin = await Json(await Post(admin, "/api/admin/administrators", new { email = "bob@example.test", displayName = "Bob Administrator" }));
+            var coAdminId = newAdmin.GetProperty("id").GetString()!;
+            Assert.NotEqual(bId, coAdminId);
+            Assert.False(newAdmin.GetProperty("isOwner").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/administrators", new { email = "bob@example.test", displayName = "Duplicate" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/administrators", new { email = "admin@example.test", displayName = "Duplicate owner" })).StatusCode);
+            var coAdmin = factory.CreateClient();
+            await RequestLink(coAdmin, "bob@example.test", "admin");
+            var coAdminToken = Token(mailbox, "bob@example.test");
+            Assert.Equal(HttpStatusCode.OK, (await Post(coAdmin, "/api/auth/exchange", new { token = coAdminToken, purpose = "admin" })).StatusCode);
+            var coAdminMe = await Json(await coAdmin.GetAsync("/api/admin/me", ct));
+            Assert.Equal(coAdminId, coAdminMe.GetProperty("id").GetString());
+            Assert.False(coAdminMe.GetProperty("isOwner").GetBoolean());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await coAdmin.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await coAdmin.GetAsync("/api/admin/administrators", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post(coAdmin, "/api/admin/administrators", new { email = "other@example.test", displayName = "Not allowed" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Put(coAdmin, $"/api/admin/administrators/{ownerId}/access", new { active = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await bob.GetAsync("/api/admin/administrators", ct)).StatusCode);
+
+            // Welcome and recipient edits have their own versions so unrelated sign-ins
+            // do not conflict, but stale writes from another device cannot overwrite.
+            var welcomeA = await Json(await admin.GetAsync("/api/admin/welcome", ct));
+            var welcomeRevision = welcomeA.GetProperty("revision").GetString();
+            var coWelcome = await Json(await Put(coAdmin, "/api/admin/welcome", new WelcomeSettings(customWelcome.Heading, "Co-admin message", customWelcome.Hero, welcomeRevision)));
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/welcome", new WelcomeSettings(customWelcome.Heading, "Stale message", customWelcome.Hero, welcomeRevision))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, "/api/admin/welcome", new WelcomeSettings(customWelcome.Heading, customWelcome.Message, customWelcome.Hero, coWelcome.GetProperty("revision").GetString()))).StatusCode);
+            var updatedBob = await Json(await Put(coAdmin, $"/api/admin/recipients/{bId}", new UpdateRecipient("Bob revised", "Pacific/Kiritimati", true, true, 0)));
+            Assert.Equal(1, updatedBob.GetProperty("profileRevision").GetInt32());
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, $"/api/admin/recipients/{bId}", new UpdateRecipient("Stale Bob", "Pacific/Kiritimati", true, true, 0))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, $"/api/admin/recipients/{bId}", new UpdateRecipient("Bob Test", "Pacific/Kiritimati", true, true, 1))).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await Put(alice, "/api/admin/welcome", customWelcome)).StatusCode);
             Assert.Equal(customWelcome.Hero!.Title, (await Json(await alice.GetAsync("/api/me", ct))).GetProperty("calendarHero").GetProperty("title").GetString());
             Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, invitationPath, invitation)).StatusCode);
@@ -170,7 +208,10 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(revision, saved.GetProperty("revision").GetString());
             Assert.Contains("Bob draft", saved.GetRawText());
             Assert.Contains("Alice-only", saved.GetRawText());
-            Assert.Equal(HttpStatusCode.Conflict, (await Patch(admin, "/api/admin/season/draft", patch)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Patch(coAdmin, "/api/admin/season/draft", patch)).StatusCode);
+            var versions = await Json(await coAdmin.GetAsync("/api/admin/season/versions", ct));
+            Assert.Equal(revision, versions.GetProperty("revision").GetString());
+            Assert.Equal(publishedRevision, versions.GetProperty("publishedRevision").GetString());
             var content = factory.Services.GetRequiredService<PrivateContent>();
             Assert.Same((await content.Published(ct))!.Content, (await content.Published(ct))!.Content);
             var repeated = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
@@ -312,6 +353,30 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/reset", null)).StatusCode);
             Assert.Equal("available", (await Json(await bob.GetAsync(day, ct))).GetProperty("state").GetString());
             Assert.Equal("opened", (await Json(await alice.GetAsync(day, ct))).GetProperty("state").GetString());
+
+            var ownerSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var ownerRevision = ownerSnapshot.GetProperty("revision").GetString();
+            var ownerPublicationRevision = ownerSnapshot.GetProperty("publishedRevision").GetString();
+            var coPatch = new PatchDraftRequest(ownerRevision, [], [new DraftDayChange(bId, 23, new DayDefinition([new MessageDefinition("note", null, "Co-admin future surprise")]))], new());
+            var coSaved = await Json(await Patch(coAdmin, "/api/admin/season/draft", coPatch));
+            Assert.NotEqual(ownerRevision, coSaved.GetProperty("revision").GetString());
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/publish", new { revision = ownerRevision, publishedRevision = ownerPublicationRevision })).StatusCode);
+            Assert.Contains("Co-admin future surprise", (await admin.GetStringAsync("/api/admin/season/draft", ct)));
+            // Remove access on every device without affecting the person's recipient role.
+            clock.Now = clock.Now.AddMinutes(2);
+            var coAdminPhone = factory.CreateClient();
+            await RequestLink(coAdminPhone, "bob@example.test", "admin");
+            Assert.Equal(HttpStatusCode.OK, (await Post(coAdminPhone, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "admin" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await coAdmin.GetAsync("/api/admin/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, $"/api/admin/administrators/{coAdminId}/access", new { active = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await coAdmin.GetAsync("/api/admin/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await coAdminPhone.GetAsync("/api/admin/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await bob.GetAsync("/api/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, $"/api/admin/administrators/{coAdminId}/access", new { active = true })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await coAdmin.GetAsync("/api/admin/me", ct)).StatusCode);
+            await RequestLink(coAdminPhone, "bob@example.test", "admin");
+            Assert.Equal(HttpStatusCode.OK, (await Post(coAdminPhone, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "admin" })).StatusCode);
 
             // A new host using the same blobs resolves the original token and previously completed progress.
             await using var restarted = new Factory(mailbox, clock);
