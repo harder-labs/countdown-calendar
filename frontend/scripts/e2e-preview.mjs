@@ -936,6 +936,83 @@ async function testPollResults(admin,page) {
   log('Poll results: default practice exclusion, saved choices, vote totals, day filter, refresh and mobile layout verified.')
 }
 
+// Regression: editing only an existing reveal's dependency on an already
+// published door must survive save, publish, and a fresh draft fetch.
+async function testGateEdit(admin,page) {
+  const before=await api(admin,preview,'/api/admin/season/draft')
+  assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
+  const email='e2e-gate-edit@example.test'
+  let recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email===email)
+  if(!recipient)recipient=await post(admin,preview,'/api/admin/recipients',{email,displayName:'QA Gate edit',timeZone:'UTC',isTest:true,testNow:'2026-12-01T18:00:00Z'})
+  assert.ok(recipient.isTest)
+  const existing=before.content.season.calendars.some(c=>c.recipientId===recipient.id)
+  if(existing)await post(admin,preview,`/api/admin/recipients/${recipient.id}/reset`,{})
+  const blocks=[
+    {type:'message',id:'intro',requires:null,text:'Fictional introduction'},
+    {type:'message',id:'second',requires:null,text:'Fictional second note'},
+    {type:'message',id:'third',requires:null,text:'Fictional third note'},
+    {type:'trivia',id:'trivia-four',requires:null,prompt:'Pick the correct choice',choices:[{id:'yes',label:'Yes'},{id:'no',label:'No'}],correctChoiceId:'yes',maxAttempts:3},
+    {type:'message',id:'fifth',requires:null,text:'Fictional fifth note'},
+    {type:'reveal',id:'reveal-six',requires:null,text:'Regression reveal'}
+  ]
+  const patch=await api(admin,preview,'/api/admin/season/draft',{method:'PATCH',data:{revision:before.revision,addedRecipients:existing?[]:[recipient.id],days:[{recipientId:recipient.id,day:1,definition:{blocks}}],gifts:{}}})
+  await post(admin,preview,'/api/admin/season/publish',{revision:patch.revision,publishedRevision:patch.publishedRevision})
+  const session=await loginRecipient(admin,{...recipient,label:'GATE-EDIT',auto:true})
+  try {
+    await session.page.goto(url(preview,'/years/2026/days/1'))
+    await session.page.getByText('Regression reveal',{exact:true}).waitFor()
+  }finally{await session.context.close()}
+  await page.goto(url(preview,'/admin'))
+  await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+  await page.locator('.editor-panel select').first().selectOption(recipient.id)
+  await page.locator('.editor-days button').first().click()
+  const select=page.locator('.editor-card').nth(5).getByLabel('Show after')
+  // Native dropdown selections may deliver input and change in separate
+  // browser event turns, unlike Playwright's selectOption helper.
+  await select.evaluate(el=>{el.value='trivia-four';el.dispatchEvent(new Event('input',{bubbles:true}))})
+  await select.evaluate(el=>el.dispatchEvent(new Event('change',{bubbles:true})))
+  assert.equal(await select.inputValue(),'trivia-four','Native select must retain the chosen prerequisite between input and change')
+  const savedRequest=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/admin/season/draft'&&req.method()==='PATCH')
+  await page.getByRole('button',{name:'Save draft',exact:true}).click()
+  const payload=(await savedRequest).postDataJSON()
+  assert.equal(payload.days[0].definition.blocks[5].requires,'trivia-four','Selected prerequisite should be in the draft payload')
+  await page.getByText('Draft saved.',{exact:true}).waitFor()
+  assert.equal(await select.inputValue(),'trivia-four','Selection should survive save')
+  const saved=await api(admin,preview,'/api/admin/season/draft')
+  assert.equal(saved.content.season.calendars.find(c=>c.recipientId===recipient.id).days[date(1)].blocks[5].requires,'trivia-four','Saved prerequisite should be in durable draft')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish calendars'}).click()
+  await page.getByText('Calendars published.',{exact:true}).waitFor()
+  assert.equal(await select.inputValue(),'trivia-four','Selection should survive publish')
+  await page.getByRole('button',{name:'Reload draft',exact:true}).click()
+  await page.getByRole('button',{name:'Save draft',exact:true}).waitFor()
+  assert.equal(await select.inputValue(),'trivia-four','Selection should survive reload')
+  // Also use the direct Publish action without clicking Save first; this
+  // repeats the user's original workflow with separate browser events.
+  await select.evaluate(el=>{el.selectedIndex=0;el.dispatchEvent(new Event('input',{bubbles:true}))})
+  await select.evaluate(el=>el.dispatchEvent(new Event('change',{bubbles:true})))
+  assert.equal(await select.locator('option:checked').textContent(),'When the door opens')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish calendars'}).click()
+  await page.getByText('Calendars published.',{exact:true}).waitFor()
+  assert.equal((await api(admin,preview,'/api/admin/season/draft')).content.season.calendars.find(c=>c.recipientId===recipient.id).days[date(1)].blocks[5].requires??null,null)
+  await select.selectOption({label:'Trivia question · 4'})
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish calendars'}).click()
+  await page.getByText('Calendars published.',{exact:true}).waitFor()
+  assert.equal(await select.inputValue(),'trivia-four')
+  const revisit=await loginRecipient(admin,{...recipient,label:'GATE-EDIT',auto:true})
+  try {
+    await revisit.page.goto(url(preview,'/years/2026/days/1'))
+    await revisit.page.getByText('Pick the correct choice',{exact:true}).waitFor()
+    assert.equal(await revisit.page.getByText('Regression reveal',{exact:true}).count(),0)
+    await revisit.page.getByRole('radio',{name:'Yes',exact:true}).check()
+    await revisit.page.getByRole('button',{name:'Submit answer'}).click()
+    await revisit.page.getByText('Regression reveal',{exact:true}).waitFor()
+  }finally{await revisit.context.close()}
+  log('Gate edit: existing opened door, dependency-only save, publish, reload and recipient unlock verified.')
+}
+
 async function testOpenedDoor(admin,page,recipient) {
   const before=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
   assert.equal((await api(before.context,preview,'/api/years/2026/days/1')).state,'opened')
@@ -1209,7 +1286,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_OPENED_ONLY === '1') {
+  if(process.env.COUNTDOWN_GATE_ONLY === '1') {
+    assert.ok(preview,'Gate editing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testGateEdit(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_OPENED_ONLY === '1') {
     assert.ok(preview,'Opened-door testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     const recipient=(await api(context,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test'&&a.isTest&&a.active)

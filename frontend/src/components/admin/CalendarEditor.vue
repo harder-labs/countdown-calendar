@@ -229,6 +229,14 @@ async function publish() {
   try { const metadata=await request<DraftMetadata>('/admin/season/publish?metadataOnly=true',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null}); apply({...metadata,content:draft.value!}); feedback.value='Calendars published.' }
   catch(e){if(e instanceof ApiError&&e.status===409)error.value='Another administrator saved or published changes. Reload and review the shared draft before publishing.';else fail(e)} finally {busy.value=false}
 }
+function markCardInput(event:Event) {
+  // Native selects and checkboxes update their v-model on change, not input.
+  // Marking the draft on input can trigger a render before change fires and
+  // reset the user's selection to the old model value.
+  const target=event.target
+  if(target instanceof HTMLSelectElement || target instanceof HTMLInputElement && ['checkbox','radio','file'].includes(target.type))return
+  mark()
+}
 function mark() {
   dirty.value=true
   feedback.value=''
@@ -424,7 +432,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
           <div class="editor-toolbar field-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
           <details class="clone-tools"><summary>Copy or repeat calendar content</summary><label class="input-label">From recipient<select v-model="cloneRecipient"><option v-for="a in recipients" :value="a.id">{{a.displayName}}</option></select></label><label class="input-label">From day<select v-model.number="cloneDay"><option v-for="n in allDays" :value="n">{{n}}</option></select></label><button class="secondary" type="button" @click="clone">Copy to this day</button><button class="secondary" type="button" @click="fillEmpty" :disabled="!blocks.length">Fill empty days from this day</button><button class="secondary" type="button" @click="cloneSeason" :disabled="cloneRecipient===selected">Copy all editable days</button><p class="muted small">Gift codes are never copied.</p></details>
           <p v-if="!blocks.length" class="muted">Add a message, photo or other item to start this door.</p>
-          <article v-for="(block,i) in blocks" :key="block.id" class="editor-card" @dragover.prevent @drop.prevent="dragIndex!==undefined && move(dragIndex,i); dragIndex=undefined" @input="mark" @change="mark">
+          <article v-for="(block,i) in blocks" :key="block.id" class="editor-card" @dragover.prevent @drop.prevent="dragIndex!==undefined && move(dragIndex,i); dragIndex=undefined" @input="markCardInput" @change="mark">
             <div class="editor-card-head"><strong><span v-if="!frozen" class="drag-handle" draggable="true" @dragstart="beginDrag($event,i)" @dragend="dragIndex=undefined" title="Drag to reorder">⠿ </span>{{i+1}} · {{types.find(t=>t.type===block.type)?.label}}</strong><div class="editor-toolbar"><button type="button" class="secondary" :disabled="i===0" @click="move(i,i-1)" :aria-label="'Move block '+(i+1)+' up'">↑</button><button type="button" class="secondary" :disabled="i===blocks.length-1" @click="move(i,i+1)" :aria-label="'Move block '+(i+1)+' down'">↓</button><button type="button" class="secondary" @click="duplicate(i)">Copy</button><button type="button" class="secondary" @click="remove(i)">Remove</button></div></div>
             <label v-if="block.requires || prerequisites(i).length" class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}{{p.type==='video'?' starts playing':''}}</option></select></label>
             <RichTextEditor v-if="block.type==='message'" v-model:text="block.text" v-model:format="block.format" label="Message" @update:text="mark" @update:format="mark"/>
