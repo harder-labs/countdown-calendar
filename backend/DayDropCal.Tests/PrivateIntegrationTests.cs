@@ -443,6 +443,41 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = rejected.GetProperty("revision").GetString(), publishedRevision = beforeBadEdit.GetProperty("publishedRevision").GetString() })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(rejected.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 3, amendedDoor)], new()))).StatusCode);
 
+            // Give a recipient who used all five attempts another chance,
+            // without resetting the door or changing their original gift.
+            const string exhaustedDay = "/api/years/2026/days/2";
+            var budgetSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var budgetRiddle = new RiddleDefinition("extra-retries", null, "Name a winter shape", ["snowflake"], 5);
+            var budgetGift = new GiftDefinition("retry-gift", "extra-retries", "Fictional shop", "One gift", "Gift after the riddle", "retry-gift-" + aId);
+            var budgetDefinition = new DayDefinition([budgetRiddle, budgetGift]);
+            var budgetSaved = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(budgetSnapshot.GetProperty("revision").GetString(), [],
+                [new DraftDayChange(aId, 2, budgetDefinition)], new() { [budgetGift.GiftRef] = new(aId, new DateOnly(2026, 12, 2), budgetGift.Id, "RETRY-FICTIONAL") })));
+            var budgetPublished = await Json(await Post(admin, "/api/admin/season/publish", new { revision = budgetSaved.GetProperty("revision").GetString(), publishedRevision = budgetSnapshot.GetProperty("publishedRevision").GetString() }));
+            Assert.Equal(HttpStatusCode.OK, (await Post(alice, exhaustedDay + "/open", new { })).StatusCode);
+            for (var i = 0; i < 5; i++)
+            {
+                var wrong = await Json(await Post(alice, exhaustedDay + "/challenges/extra-retries/attempts", new { requestId = Guid.NewGuid(), textAnswer = "wrong answer" }));
+                Assert.Equal(4 - i, wrong.GetProperty("attemptsRemaining").GetInt32());
+            }
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(alice, exhaustedDay + "/challenges/extra-retries/attempts", new { requestId = Guid.NewGuid(), textAnswer = "snowflake" })).StatusCode);
+            Assert.DoesNotContain("RETRY-FICTIONAL", await alice.GetStringAsync(exhaustedDay, ct));
+            var more = new DayDefinition([budgetRiddle with { MaxAttempts = 8 }, budgetGift]);
+            var moreSaved = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(budgetSaved.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 2, more)], new())));
+            var morePublished = await Json(await Post(admin, "/api/admin/season/publish", new { revision = moreSaved.GetProperty("revision").GetString(), publishedRevision = budgetPublished.GetProperty("publishedRevision").GetString() }));
+            var refreshed = await Json(await alice.GetAsync(exhaustedDay, ct));
+            Assert.Equal(3, refreshed.GetProperty("blocks")[0].GetProperty("attemptsRemaining").GetInt32());
+            Assert.DoesNotContain("RETRY-FICTIONAL", refreshed.GetRawText());
+            var solved = await Json(await Post(alice, exhaustedDay + "/challenges/extra-retries/attempts", new { requestId = Guid.NewGuid(), textAnswer = "snowflake" }));
+            Assert.Contains("RETRY-FICTIONAL", solved.GetRawText());
+            Assert.Equal(2, solved.GetProperty("attemptsRemaining").GetInt32());
+            var budgetProgress = (await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/02.json", ct))!.Value;
+            Assert.Equal(6, budgetProgress.Challenges["extra-retries"].Outcomes.Count);
+            Assert.True(budgetProgress.Challenges["extra-retries"].Completed);
+            // Decreasing the limit (or changing the accepted answer) is still forbidden.
+            var lower = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(moreSaved.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 2, budgetDefinition)], new())));
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = lower.GetProperty("revision").GetString(), publishedRevision = morePublished.GetProperty("publishedRevision").GetString() })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(lower.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 2, more)], new()))).StatusCode);
+
             var ownerSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
             var ownerRevision = ownerSnapshot.GetProperty("revision").GetString();
             var ownerPublicationRevision = ownerSnapshot.GetProperty("publishedRevision").GetString();

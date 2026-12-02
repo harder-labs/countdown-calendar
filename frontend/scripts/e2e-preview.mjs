@@ -978,6 +978,51 @@ async function testPollResults(admin,page) {
 
 // Regression: editing only an existing reveal's dependency on an already
 // published door must survive save, publish, and a fresh draft fetch.
+async function testRetryBudget(admin,page) {
+  const before=await api(admin,preview,'/api/admin/season/draft')
+  assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
+  const email='e2e-retry-budget@example.test'
+  let recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email===email)
+  if(!recipient)recipient=await post(admin,preview,'/api/admin/recipients',{email,displayName:'QA Retry budget',timeZone:'UTC',isTest:true,testNow:'2026-12-02T18:00:00Z'})
+  assert.ok(recipient.isTest)
+  const existing=before.content.season.calendars.some(c=>c.recipientId===recipient.id)
+  if(existing)await post(admin,preview,`/api/admin/recipients/${recipient.id}/reset`,{})
+  const giftRef='retry-budget-gift-'+recipient.id
+  const blocks=[
+    {type:'riddle',id:'riddle',requires:null,prompt:'What falls in winter?',acceptedAnswers:['snowflake'],maxAttempts:5},
+    {type:'gift',id:'gift',requires:'riddle',brand:'Fictional shop',amount:'One gift',message:'Your reward',giftRef}
+  ]
+  const patch=await api(admin,preview,'/api/admin/season/draft',{method:'PATCH',data:{revision:before.revision,addedRecipients:existing?[]:[recipient.id],days:[{recipientId:recipient.id,day:2,definition:{blocks}}],gifts:{[giftRef]:{recipientId:recipient.id,date:date(2),blockId:'gift',code:'FICTIONAL-RETRY-BUDGET'}}}})
+  await post(admin,preview,'/api/admin/season/publish',{revision:patch.revision,publishedRevision:patch.publishedRevision})
+  const session=await loginRecipient(admin,{...recipient,label:'RETRY-BUDGET',auto:true})
+  try {
+    const door=url(preview,'/years/2026/days/2')
+    await session.page.goto(door)
+    for(let i=5;i>0;i--) {
+      await session.page.getByRole('textbox',{name:'Your answer'}).fill('wrong answer')
+      await session.page.getByRole('button',{name:'Submit answer'}).click()
+      if(i>1)await session.page.getByText(`${i-1} ${i===2?'attempt':'attempts'} left`,{exact:true}).waitFor()
+    }
+    await session.page.getByText('No attempts left. Ask the calendar owner for help.').waitFor()
+    assert.equal(await session.page.locator('#block-gift').count(),0)
+    await page.goto(url(preview,'/admin'))
+    await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+    await page.locator('.editor-panel select').first().selectOption(recipient.id)
+    await page.locator('.editor-days button').nth(1).click()
+    await page.getByLabel('Maximum tries',{exact:true}).fill('8')
+    page.once('dialog',dialog=>dialog.accept())
+    await page.getByRole('button',{name:'Publish calendars'}).click()
+    await page.getByText('Calendars published.',{exact:true}).waitFor()
+    await session.page.reload()
+    await session.page.getByText('3 attempts left',{exact:true}).waitFor()
+    assert.equal(await session.page.locator('#block-gift').count(),0)
+    await session.page.getByRole('textbox',{name:'Your answer'}).fill('snowflake')
+    await session.page.getByRole('button',{name:'Submit answer'}).click()
+    await session.page.getByText('FICTIONAL-RETRY-BUDGET',{exact:true}).waitFor()
+  }finally{await session.context.close()}
+  log('Retry budget: exhausted five tries, increased to eight in admin, three more attempts and original gift verified.')
+}
+
 async function testGateEdit(admin,page) {
   const before=await api(admin,preview,'/api/admin/season/draft')
   assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
@@ -1329,7 +1374,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_GIFT_LINK_ONLY === '1') {
+  if(process.env.COUNTDOWN_RETRY_BUDGET_ONLY === '1') {
+    assert.ok(preview,'Retry budget testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testRetryBudget(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_GIFT_LINK_ONLY === '1') {
     assert.ok(demo,'Gift claim link testing requires the public demo URL.')
     const context=await browser.newContext()
     const page=await context.newPage()

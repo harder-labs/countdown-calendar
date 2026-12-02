@@ -382,8 +382,14 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
                     // was updated. The delivery claim also protects that block.
                     if (block is EmailDefinition && !interacted)
                         interacted = await blobs.Read<EmailDelivery>("state", DeliveryCoordinator.Key(DeliveryCoordinator.Id("content", key + "/" + block.Id)), ct) is not null;
-                    if (interacted && !Same(block, replacement))
-                        throw new CalendarRuleException($"December {date.Day}: {account.DisplayName} has already interacted with a {block.GetType().Name.Replace("Definition", "").ToLowerInvariant()} item. Keep that item unchanged; you can edit the rest of the door.");
+                    // Increasing a retry budget preserves every recorded attempt
+                    // and already-earned reward. Other interaction changes remain
+                    // protected, including decreasing the limit or changing answers.
+                    var moreAttempts = block is ChallengeDefinition original && replacement is ChallengeDefinition revised
+                        && revised.MaxAttempts > original.MaxAttempts
+                        && Same(block, revised with { MaxAttempts = original.MaxAttempts });
+                    if (interacted && !Same(block, replacement) && !moreAttempts)
+                        throw new CalendarRuleException($"December {date.Day}: {account.DisplayName} has already interacted with a {block.GetType().Name.Replace("Definition", "").ToLowerInvariant()} item. Keep that item unchanged (you may increase a riddle or trivia retry limit); you can edit the rest of the door.");
                     if (block is GiftDefinition gift && DayRules.IsVisible(gift, progress)
                         && (replacement is not GiftDefinition newGift || previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(newGift.GiftRef)))
                         throw new CalendarRuleException($"December {date.Day}: {account.DisplayName} has already received access to a gift. Keep its gift code unchanged; you can edit the rest of the door.");
