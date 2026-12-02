@@ -51,7 +51,7 @@ The studio remembers your recipient and selected day when you reload the same br
 
 ## 5. Invite family and test the experience
 
-Share your private calendar's home-page URL with each recipient. They request a passwordless sign-in link with their own email address and confirm it. The app does not automatically invite people when you create their accounts. They can revisit opened doors and use Settings to install the calendar and opt into reminders.
+After publishing, open **Recipients & test calendars** and choose **Send invitation** on the recipient's card. Edit the personalized invitation and email subject. Choose **Send Email** to send it through your configured email provider, **Copy Invitation** to share the edited message yourself, or **Cancel** to close the editor without sending. The invitation uses your permanent calendar URL (not an expiring sign-in token). Each recipient requests their own passwordless sign-in link. Creating or publishing a calendar never sends invitations automatically. They can revisit opened doors and use Settings to install the calendar and opt into reminders.
 
 - On iPhone or iPad, open the site in Safari and use Share → Add to Home Screen. Open the installed app and sign in if prompted.
 - On Android, open the site in Chrome and use Install app or Add to Home screen when offered.

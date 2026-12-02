@@ -75,6 +75,11 @@ public sealed class PrivateIntegrationTests
             var aId = a.GetProperty("id").GetString()!; var bId = b.GetProperty("id").GetString()!;
             Assert.Equal(2, (await Json(await admin.GetAsync("/api/admin/recipients", ct))).GetArrayLength());
             Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/recipients", new { email = "alice@example.test", displayName = "Duplicate", timeZone = "UTC" })).StatusCode);
+            var invitation = new { requestId = Guid.NewGuid(), subject = "A fictional invitation", text = "Hi Alice! **Your calendar is ready.**\n\nhttps://example.test/calendar\n\n[Unsafe](javascript:alert(1))", format = "markdown" };
+            var invitationPath = $"/api/admin/recipients/{aId}/invitation";
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(anon, invitationPath, invitation)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, invitationPath, invitation)).StatusCode);
+            Assert.Empty(Directory.GetFiles(mailbox, "invitation-*.json"));
             var blobs = factory.Services.GetRequiredService<BlobDocuments>();
             var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC8sAAAAASUVORK5CYII=");
             var uploaded = await Json(await Upload(admin, png));
@@ -106,6 +111,24 @@ public sealed class PrivateIntegrationTests
             await RequestLink(bob, "bob@example.test", "recipient");
             var bLogin = await Post(bob, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "recipient" });
             Assert.Equal(HttpStatusCode.OK, bLogin.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, invitationPath, invitation)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, invitationPath, new { requestId = Guid.Empty, subject = invitation.subject, text = invitation.text, format = "markdown" })).StatusCode);
+            var inviteResult = await Json(await Post(admin, invitationPath, invitation));
+            Assert.Equal("sent", inviteResult.GetProperty("state").GetString());
+            Assert.Equal("sent", (await Json(await Post(admin, invitationPath, invitation))).GetProperty("state").GetString());
+            using (var inviteMail = JsonDocument.Parse(await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(mailbox, "invitation-*.json")), ct)))
+            {
+                var mail = inviteMail.RootElement;
+                Assert.Equal("alice@example.test", mail.GetProperty("email").GetString());
+                Assert.Equal(invitation.subject, mail.GetProperty("subject").GetString());
+                Assert.Equal(invitation.text, mail.GetProperty("text").GetString());
+                var html = mail.GetProperty("html").GetString()!;
+                Assert.Contains("<strong>Your calendar is ready.</strong>", html);
+                Assert.Contains("href=\"https://example.test/calendar\"", html);
+                Assert.DoesNotContain("href=\"javascript:", html);
+            }
+            var invitePreview = await Json(await Post(admin, "/api/admin/format-preview", new { text = invitation.text, invitation = true }));
+            Assert.Contains("href=\"https://example.test/calendar\"", invitePreview.GetProperty("html").GetString());
             Assert.Equal(HttpStatusCode.Unauthorized, (await alice.GetAsync("/api/admin/recipients", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Locked, (await bob.GetAsync("/api/years/2026/days/3", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, $"/api/admin/recipients/{aId}/test-clock", new { testNow = "2026-12-24T00:00:00Z" })).StatusCode);

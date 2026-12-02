@@ -629,6 +629,56 @@ async function verifyDoor(recipient, session, day) {
   log(`PASS ${label}: ${visible.length} visible blocks, ${completed.size} completed gates, ${exhausted.size} exhausted.`)
 }
 
+async function testInvitation(admin,page) {
+  const recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test')
+  assert.ok(recipient?.isTest,'Invitation testing requires the published fictional QA Studio calendar.')
+  const initial=(await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===recipient.email)
+  const before=new Set(initial.map(mailKey))
+  await page.goto(url(preview,'/admin'))
+  await page.getByRole('button',{name:'Recipients & test calendars'}).click()
+  const card=page.locator('article').filter({has:page.getByText(recipient.email,{exact:true})})
+  const open=()=>card.getByRole('button',{name:'Send invitation',exact:true}).click()
+  await page.setViewportSize({width:390,height:844})
+  await open()
+  const dialog=page.getByRole('dialog',{name:'Send invitation'})
+  await dialog.waitFor()
+  const body=dialog.getByLabel('Invitation message',{exact:true})
+  const initialText=await body.inputValue()
+  assert.ok(initialText.includes(recipient.displayName))
+  assert.ok(initialText.includes(preview+'/'))
+  assert.ok(!initialText.includes('/auth/confirm#'))
+  await dialog.getByRole('button',{name:'Preview',exact:true}).click()
+  const link=dialog.locator('.rich-editor-preview a')
+  await link.waitFor()
+  assert.equal(await link.getAttribute('href'),preview+'/')
+  await dialog.getByRole('button',{name:'Write',exact:true}).click()
+  const edited='Hi QA Studio! **A fictional invitation.**\n\n'+preview+'/'
+  await body.fill(edited)
+  if(browserType===chromium) {
+    await admin.grantPermissions(['clipboard-read','clipboard-write'])
+    await dialog.getByRole('button',{name:'Copy Invitation'}).click()
+    await dialog.getByText('Invitation copied.',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),edited)
+  }
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+  await dialog.waitFor({state:'detached'})
+  const afterCancel=(await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===recipient.email&&!before.has(mailKey(m)))
+  assert.equal(afterCancel.length,0,'Copy and Cancel must not send mail')
+  await open()
+  assert.equal(await body.inputValue(),initialText)
+  await dialog.getByLabel('Email subject').fill('DayDropCal fictional invitation')
+  await body.fill(edited)
+  await dialog.getByRole('button',{name:'Send Email',exact:true}).click()
+  await dialog.waitFor({state:'detached'})
+  await page.getByText('Invitation sent to '+recipient.displayName+'.',{exact:true}).waitFor()
+  const newMessages=(await api(admin,preview,'/api/admin/preview-mail')).filter(m=>m.email===recipient.email&&!before.has(mailKey(m))&&m.subject==='DayDropCal fictional invitation')
+  assert.equal(newMessages.length,1)
+  assert.equal(newMessages[0].text,edited)
+  assert.ok(newMessages[0].html.includes('<strong>A fictional invitation.</strong>'))
+  assert.ok(newMessages[0].html.includes('href="'+preview+'/"'))
+  log('Invitation: personalized prefill, clickable preview, edited copy, cancel without send, and one captured email verified on mobile.')
+}
+
 async function testStudio(admin, page, approvedRevision) {
   if(process.env.COUNTDOWN_STUDIO !== '1') return
   const start=await api(admin,preview,'/api/admin/season/draft')
@@ -819,6 +869,7 @@ async function testStudio(admin, page, approvedRevision) {
   await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
   assert.equal((await studioMessages()).filter(message=>!previousMail.has(mailKey(message))).length,1,'Exactly one new captured studio email')
   log('Admin browser: create recipient, author, copy days, reorder, gate, resize/upload photo, preview, publish, recipient reveal and frozen day passed.')
+  await testInvitation(admin,page)
 }
 
 async function testPrivate() {
@@ -881,7 +932,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_STUDIO_ONLY === '1') {
+  if(process.env.COUNTDOWN_INVITATION_ONLY === '1') {
+    assert.ok(preview,'Invitation-only testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testInvitation(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_STUDIO_ONLY === '1') {
     assert.ok(preview && process.env.COUNTDOWN_STUDIO === '1', 'Studio-only testing requires COUNTDOWN_PREVIEW_URL and COUNTDOWN_STUDIO=1.')
     const {context,page}=await adminContext()
     const snapshot=await api(context,preview,'/api/admin/season/draft')

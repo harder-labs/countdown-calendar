@@ -4,7 +4,8 @@ namespace DayDropCal.Api.Private;
 
 public sealed record EmailPreference(bool AutomaticEmail);
 public sealed record ReminderPreference(bool Email, bool Push);
-public sealed record RichTextPreviewRequest(string Text);
+public sealed record RichTextPreviewRequest(string Text, bool Invitation = false);
+public sealed record InvitationRequest(Guid RequestId, string? Subject, string? Text, string? Format);
 
 public static class PrivateEndpoints
 {
@@ -19,6 +20,8 @@ public static class PrivateEndpoints
         var content = app.Services.GetRequiredService<PrivateContent>();
         var media = app.Services.GetRequiredService<PrivateMedia>();
         var mailbox = app.Services.GetService<PreviewMailboxSender>();
+        var sender = app.Services.GetRequiredService<IEmailSender>();
+        var deliveries = app.Services.GetRequiredService<DeliveryCoordinator>();
         var push = app.Services.GetRequiredService<CalendarPush>();
         var pushSettings = app.Services.GetRequiredService<PushSettings>();
 
@@ -113,6 +116,27 @@ public static class PrivateEndpoints
             await Change(async () => await accounts.Create(input, c.RequestAborted)));
         admin.MapPut("/recipients/{id}", async (string id, UpdateRecipient input, HttpContext c) =>
             await Change(() => accounts.Update(id, input, c.RequestAborted)));
+        admin.MapPost("/recipients/{id}/invitation", async (string id, InvitationRequest input, HttpContext c) =>
+        {
+            if (input.RequestId == Guid.Empty || input.Subject is not { Length: > 0 and <= 200 }
+                || string.IsNullOrWhiteSpace(input.Subject) || input.Subject.Any(char.IsControl)
+                || input.Text is not { Length: > 0 and <= 8000 } || string.IsNullOrWhiteSpace(input.Text)
+                || input.Format is not (null or "markdown"))
+                return Results.Problem("Enter a subject and invitation message.", statusCode: 400);
+            var ct = c.RequestAborted;
+            var account = await accounts.FindRecipient(id, ct);
+            if (account is null) return Results.NotFound();
+            if (!account.Active) return Results.Problem("Allow this recipient to sign in before inviting them.", statusCode: 409);
+            var published = await content.Published(ct);
+            if (published?.Content.Season.Calendars.Any(calendar => calendar.RecipientId == id && calendar.Days.Values.Any(day => day.Blocks.Count > 0)) != true)
+                return Results.Problem("Publish at least one door for this recipient before sending their invitation.", statusCode: 409);
+            // The recipient address comes only from their saved account. Reusing a
+            // request ID after a lost response cannot send the same invitation twice.
+            var deliveryId = DeliveryCoordinator.Id("invitation", account.Id + "/" + input.RequestId);
+            var html = RichText.Render(input.Text, input.Format, invitation: true);
+            var state = await deliveries.Run(deliveryId, token => sender.Send(account.Email, input.Subject.Trim(), input.Text, deliveryId, token, html), ct);
+            return Results.Ok(new { state });
+        });
         admin.MapPost("/recipients/{id}/test-clock", async (string id, SetTestClock input, HttpContext c) =>
             await Change(() => accounts.SetClock(id, input, c.RequestAborted)));
         admin.MapPost("/recipients/{id}/reset", async (string id, EmptyRequest? _, HttpContext c) =>
@@ -136,7 +160,7 @@ public static class PrivateEndpoints
         });
         admin.MapPost("/format-preview", (RichTextPreviewRequest input) =>
             input.Text is { Length: <= 8000 }
-                ? Results.Ok(new { html = RichText.Render(input.Text, "markdown") })
+                ? Results.Ok(new { html = RichText.Render(input.Text, "markdown", invitation: input.Invitation) })
                 : Results.Problem("Text must be 8000 characters or fewer.", statusCode: 400));
         admin.MapPost("/season/preview", async (PreviewRequest input, HttpContext c) =>
             await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound());

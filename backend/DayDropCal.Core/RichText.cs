@@ -6,9 +6,10 @@ namespace DayDropCal.Core;
 public static class RichText
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().DisableHtml().Build();
+    private static readonly MarkdownPipeline InvitationPipeline = new MarkdownPipelineBuilder().DisableHtml().UseAutoLinks().Build();
 
     // Limited formatting, not arbitrary HTML. Photos and external URLs are separate authorized blocks.
-    public static string? Render(string text, string? format)
+    public static string? Render(string text, string? format, bool invitation = false)
     {
         if (format != "markdown") return null;
         var sanitizer = new HtmlSanitizer { KeepChildNodes = true };
@@ -18,6 +19,15 @@ public static class RichText
         sanitizer.AllowedAttributes.Clear();
         sanitizer.AllowedCssProperties.Clear();
         sanitizer.AllowedSchemes.Clear();
-        return sanitizer.Sanitize(Markdown.ToHtml(text, Pipeline));
+        // Invitations may include clickable links, unlike calendar message blocks.
+        // Raw HTML, images, scripts, event handlers and unsafe URL schemes remain excluded.
+        if (invitation)
+        {
+            sanitizer.AllowedTags.Add("a");
+            sanitizer.AllowedAttributes.Add("href");
+            sanitizer.AllowedSchemes.Add("https");
+            sanitizer.AllowedSchemes.Add("http");
+        }
+        return sanitizer.Sanitize(Markdown.ToHtml(text, invitation ? InvitationPipeline : Pipeline));
     }
 }

@@ -3,7 +3,7 @@ import { computed, ref, nextTick, onUnmounted } from 'vue'
 import { request, errorMessage } from '../../api'
 const text = defineModel<string>('text', { required: true })
 const format = defineModel<string | null>('format')
-const props = defineProps<{ label: string; disabled?: boolean }>()
+const props = defineProps<{ label: string; disabled?: boolean; invitation?: boolean }>()
 const tab = ref<'write'|'preview'>('write')
 const area = ref<HTMLTextAreaElement>()
 const html = ref('')
@@ -34,7 +34,7 @@ async function showPreview() {
   const timer = setTimeout(() => active.abort(), 10000)
   try {
     // Render only this message with the same sanitizer as the recipient calendar.
-    const result = await request<{html:string}>('/admin/format-preview', {text:value}, 'POST', {signal:active.signal})
+    const result = await request<{html:string}>('/admin/format-preview', {text:value, ...(props.invitation ? {invitation:true} : {})}, 'POST', {signal:active.signal})
     if (controller === active) { html.value = result.html; cached = value }
   } catch (e) {
     if (controller === active) error.value = active.signal.aborted ? 'Preview timed out. Your text is still here.' : errorMessage(e)
@@ -103,6 +103,6 @@ onUnmounted(()=>controller?.abort())
         <p v-else class="message-text">{{text}}</p>
       </div>
     </div>
-    <p v-if="format === 'markdown'" class="muted small">Use the toolbar or type Markdown. Preview shows exactly how the formatting will look. Use separate photo and website link items for images and links.</p>
+    <p v-if="format === 'markdown'" class="muted small">Use the toolbar or type Markdown. Preview shows exactly how the formatting will look. {{invitation ? 'Paste a website URL to include a clickable link in the invitation.' : 'Use separate photo and website link items for images and links.'}}</p>
   </div>
 </template>

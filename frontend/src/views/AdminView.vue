@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
+import InvitationDialog from '../components/admin/InvitationDialog.vue'
 import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
 import { clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
 interface Recipient {
@@ -26,6 +27,12 @@ const recipients = ref<Recipient[]>([]); const loading = ref(false); const error
 const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
 const clocks = reactive<Record<string, string>>({})
 const busy = ref(false)
+const invitationRecipient = ref<Recipient>()
+function invitationSent() {
+  const name=invitationRecipient.value?.displayName
+  invitationRecipient.value=undefined
+  feedback.value=`Invitation sent to ${name}.`
+}
 function handle(e: unknown) {
   if (e instanceof ApiError && e.status === 401) void router.replace('/admin/login')
   else error.value = errorMessage(e)
@@ -119,6 +126,7 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <article v-for="a in recipients" :key="a.id" class="block">
       <h2>{{ a.displayName }} <small v-if="a.isTest">· Test</small></h2>
       <p class="muted">{{ a.email }}</p>
+      <button type="button" class="primary" :disabled="busy || !a.active" @click="invitationRecipient=a">Send invitation</button>
       <details class="small"><summary>Advanced details</summary><p>Calendar ID: <code class="account-id">{{ a.id }}</code></p></details>
       <form class="admin-fields" @submit.prevent="save(a, $event)">
         <label class="input-label" :for="'recipient-name-' + a.id">Display name<input :id="'recipient-name-' + a.id" name="displayName" type="text" autocomplete="name" autocapitalize="words" v-model="a.displayName" required maxlength="100"/></label>
@@ -137,5 +145,6 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     </article>
     </template>
     <button class="primary back-button" @click="signOut">Sign out</button>
+    <InvitationDialog v-if="invitationRecipient" :recipient="invitationRecipient" @close="invitationRecipient=undefined" @sent="invitationSent" @unauthorized="router.replace('/admin/login')"/>
   </section>
 </template>

@@ -737,3 +737,11 @@ footer span {
 
 .media-reveal { margin-top:12px; }
 .media-reveal .secondary { margin-top:5px; }
+
+/* Invitation editor: a scrollable modal that fits both phones and desktops. */
+.invitation-dialog { width:min(680px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; background:var(--paper); color:var(--pine); border:1px solid #b8c5af; border-radius:14px; padding:clamp(16px,4vw,28px); }
+.invitation-dialog[open] { display:grid; gap:12px; }
+.invitation-dialog::backdrop { background:#071d1acc; }
+.invitation-dialog .input-label input { width:100%; font-size:16px; }
+.invitation-dialog .rich-editor textarea { font-size:16px; }
+.invitation-dialog .invitation-actions { justify-content:flex-end; }
