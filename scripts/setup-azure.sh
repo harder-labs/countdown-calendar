@@ -16,9 +16,23 @@ default_sub=$(az account show --query id -o tsv)
 read -rp "Subscription ID (Enter for current): " subscription
 subscription=${subscription:-$default_sub}
 az account show --subscription "$subscription" --query name -o tsv
-read -rp "Azure region [eastus]: " location
-location=${location:-eastus}
-[[ $location =~ ^[a-z0-9]+$ ]] || { echo "Enter an Azure region name, such as eastus."; exit 1; }
+while true; do
+  read -rp "Azure region [eastus]: " location
+  location=${location:-eastus}
+  [[ $location =~ ^[a-z0-9]+$ ]] || { echo "Enter an Azure region name, such as eastus."; continue; }
+  # Check the subscription's actual quota so we don't build a paid image before
+  # discovering there is no room for another Container Apps environment.
+  if quota=$(az containerapp list-usages --subscription "$subscription" --location "$location" --query "value[?name.value=='ManagedEnvironmentCount'].[currentValue,limit] | [0]" -o tsv --only-show-errors 2>/dev/null); then
+    read -r used limit <<< "$quota"
+    if [[ $used =~ ^[0-9]+$ && $limit =~ ^[0-9]+$ ]] && ((used >= limit)); then
+      echo "No free Container Apps environment quota in $location ($used/$limit). Choose another region, such as centralus."
+      continue
+    fi
+  else
+    echo "Azure could not check regional quota yet; provisioning may require provider registration or a quota increase."
+  fi
+  break
+done
 read -rp "Calendar year [$(date +%Y)]: " year
 year=${year:-$(date +%Y)}
 [[ $year =~ ^20[0-9]{2}$ ]] || { echo "Use a four-digit year."; exit 1; }

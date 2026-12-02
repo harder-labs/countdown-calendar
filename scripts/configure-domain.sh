@@ -8,6 +8,8 @@ azure() { az "$@" --subscription "$sub" --only-show-errors; }
 read -rp "DayDropCal resource group: " group
 read -rp "Container App name [$group]: " app
 app=${app:-$group}
+mode=$(azure containerapp show -g "$group" -n "$app" --query "properties.template.containers[0].env[?name=='Calendar__Mode'].value | [0]" -o tsv)
+[[ $mode == Private ]] || { echo "This helper is only for private family calendars."; exit 1; }
 read -rp "New subdomain (e.g. calendar.example.com): " domain
 [[ $domain =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z0-9]+\.[a-z0-9]+$ && $domain != *..* ]] || { echo "Enter a subdomain without https:// or a path."; exit 1; }
 hostname=$(azure containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
@@ -23,3 +25,4 @@ azure containerapp hostname add -g "$group" -n "$app" --hostname "$domain" -o no
 azure containerapp hostname bind -g "$group" -n "$app" --hostname "$domain" --environment "${environment##*/}" --validation-method CNAME -o none
 azure containerapp update -g "$group" -n "$app" --set-env-vars "Calendar__PublicOrigin=https://$domain" -o none
 echo "New sign-in URL: https://$domain/admin/login"
+echo "Allow a minute for the app revision to start, then verify sign-in on the new hostname."

@@ -24,6 +24,8 @@ with open(os.environ['CALL_LOG'], 'a') as out:
 command = args[:2]
 if command == ['account', 'show']:
     print('fake-subscription' if 'id' in args else 'Fake subscription')
+elif command == ['containerapp', 'list-usages']:
+    print('0\\t1')
 elif command == ['group', 'exists']:
     print('false')
 elif command == ['acr', 'build']:
@@ -77,7 +79,7 @@ exec "''' + sys.executable + '''" "$@"
         result, calls = self.run_installer(consent="n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("No resources created", result.stdout)
-        self.assertTrue(all(a[0] == "account" for a in calls))
+        self.assertTrue(all(a[0] == "account" or a[:2] == ["containerapp", "list-usages"] for a in calls))
 
     def test_public_release(self):
         result, calls = self.run_installer()
