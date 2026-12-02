@@ -206,7 +206,7 @@ In **Recipients & test calendars**, choose **Create a recipient**.
 
 - **Display name:** the name they will see on their calendar.
 - **Email address:** the address where they receive sign-in links and email surprises.
-- **Time Zone:** choose a city where they live, such as `America/Chicago` or `Europe/Berlin`. Doors open at midnight in that time zone.
+- **Time Zone:** choose where they live, such as Central — Chicago or Berlin. Select a different **Time zone region** to see more cities. Doors open at midnight in the selected time zone.
 - **Create a practice calendar:** enable this for a fictional test recipient only. You can simulate any date and reset their progress. The practice date and time is entered in UTC (for example, 18:00 UTC is noon in Chicago during December).
 
 ![Create a fictional recipient in the studio](frontend/public/guide-assets/admin-recipient.webp)

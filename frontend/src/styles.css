@@ -32,7 +32,7 @@ button,input {
   font:inherit;
 }
 
-button,a,input {
+button,a {
   touch-action:manipulation;
 }
 
@@ -574,9 +574,14 @@ footer span {
 }
 
 .admin-story { max-width: 720px; }
-.admin-fields { display: grid; gap: 10px; margin: 12px 0; }
+.admin-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 12px 0; }
+.time-zone-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.admin-fields .time-zone-picker select { min-height: 48px; }
+.admin-fields .input-label, .admin-story .input-label { min-width: 0; }
+.admin-story .input-label input, .admin-story .input-label select, .admin-story .input-label textarea { font-size: max(16px, 1rem); width: 100%; min-width: 0; }
+.admin-story .input-label select:focus-visible, .admin-story .input-label textarea:focus-visible { outline: 3px solid #c48935; outline-offset: 2px; }
 .admin-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.admin-check input { width: 20px; height: 20px; accent-color: var(--pine); }
+.admin-check input { width: 20px; height: 20px; flex: none; accent-color: var(--pine); }
 .secondary { min-height: 44px; padding: 9px 14px; border: 1px solid var(--muted); border-radius: 8px; background: transparent; color: var(--pine); font-weight: 600; }
 .account-id { overflow-wrap: anywhere; }
 

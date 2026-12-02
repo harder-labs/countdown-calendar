@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
+import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
 interface Recipient {
   id: string; email: string; displayName: string; timeZone: string; active: boolean
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
@@ -20,7 +21,6 @@ const recipients = ref<Recipient[]>([]); const loading = ref(false); const error
 const input = reactive({ email: '', displayName: '', timeZone: 'America/Chicago', isTest: false, testNow: '2026-12-05T12:00' })
 const clocks = reactive<Record<string, string>>({})
 const busy = ref(false)
-const timeZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['America/Chicago','America/New_York','America/Los_Angeles','Europe/London','Europe/Berlin','Asia/Tokyo','Australia/Sydney']
 function handle(e: unknown) {
   if (e instanceof ApiError && e.status === 401) void router.replace('/admin/login')
   else error.value = errorMessage(e)
@@ -34,15 +34,26 @@ async function load() {
   } catch (e) { handle(e) } finally { loading.value = false }
 }
 async function act(fn: () => Promise<unknown>, msg: string) {
+  if (busy.value) return
   busy.value = true; error.value = ''; feedback.value = ''
   try { await fn(); feedback.value = msg; await load() } catch (e) { handle(e) } finally { busy.value = false }
 }
 const instant = (value: string) => value ? new Date(value + 'Z').toISOString() : null
-async function create() {
+async function create(event: SubmitEvent) {
+  if (busy.value) return
+  // Some mobile autofill implementations update the native inputs without emitting an input event.
+  const fields = new FormData(event.currentTarget as HTMLFormElement)
+  input.displayName = String(fields.get('displayName') ?? input.displayName).trim()
+  input.email = String(fields.get('email') ?? input.email).trim()
   await act(() => request('/admin/recipients', { ...input, testNow: input.isTest ? instant(input.testNow) : null }), 'Recipient created.')
   if (!error.value) { input.email = ''; input.displayName = '' }
 }
-function save(a: Recipient) { return act(() => request('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.') }
+function save(a: Recipient, event: SubmitEvent) {
+  if (busy.value) return
+  const fields = new FormData(event.currentTarget as HTMLFormElement)
+  a.displayName = String(fields.get('displayName') ?? a.displayName).trim()
+  return act(() => request('/admin/recipients/' + a.id, { displayName: a.displayName, timeZone: a.timeZone, active: a.active, automaticEmail: a.automaticEmail }, 'PUT'), 'Recipient saved.')
+}
 function clock(a: Recipient) { return act(() => request('/admin/recipients/' + a.id + '/test-clock', { testNow: instant(clocks[a.id] ?? '') }), 'Test clock updated.') }
 function action(a: Recipient, name: 'reset' | 'revoke') {
   if (!window.confirm(name === 'reset' ? 'Reset this test calendar’s progress?' : 'Revoke all sign-in links and sessions for this recipient?')) return
@@ -69,23 +80,21 @@ onMounted(load)
     <article class="block">
       <h2>Create a recipient</h2>
       <form class="admin-fields" @submit.prevent="create">
-        <label class="input-label">Display name<input v-model="input.displayName" required maxlength="100"/></label>
-        <label class="input-label">Email address<input v-model="input.email" type="email" required maxlength="254"/></label>
-        <label class="input-label">Time Zone<input v-model="input.timeZone" required list="time-zones" placeholder="America/Chicago" aria-describedby="create-time-zone-help"/></label>
-        <p id="create-time-zone-help" class="muted small">Choose a city in their time zone. Doors open at midnight where they live.</p>
-        <datalist id="time-zones"><option v-for="zone in timeZones" :key="zone" :value="zone"/></datalist>
+        <label class="input-label" for="recipient-display-name">Display name<input id="recipient-display-name" name="displayName" v-model="input.displayName" type="text" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100"/></label>
+        <label class="input-label" for="recipient-email">Email address<input id="recipient-email" name="email" v-model="input.email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254"/></label>
+        <TimeZonePicker v-model="input.timeZone" />
         <label class="admin-check"><input v-model="input.isTest" type="checkbox"/> Create a practice calendar</label><p class="muted small">A practice calendar lets you pretend it is another day and reset progress without affecting a real recipient.</p>
         <label v-if="input.isTest" class="input-label">Practice date and time (UTC)<input type="datetime-local" v-model="input.testNow"/></label>
-        <button type="submit" class="primary" :disabled="busy">Create recipient</button>
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? 'Working…' : 'Create recipient' }}</button>
       </form>
     </article>
     <article v-for="a in recipients" :key="a.id" class="block">
       <h2>{{ a.displayName }} <small v-if="a.isTest">· Test</small></h2>
       <p class="muted">{{ a.email }}</p>
       <details class="small"><summary>Advanced details</summary><p>Calendar ID: <code class="account-id">{{ a.id }}</code></p></details>
-      <form class="admin-fields" @submit.prevent="save(a)">
-        <label class="input-label">Display name<input v-model="a.displayName" required maxlength="100"/></label>
-        <label class="input-label">Time Zone<input v-model="a.timeZone" required list="time-zones"/></label>
+      <form class="admin-fields" @submit.prevent="save(a, $event)">
+        <label class="input-label" :for="'recipient-name-' + a.id">Display name<input :id="'recipient-name-' + a.id" name="displayName" type="text" autocomplete="name" autocapitalize="words" v-model="a.displayName" required maxlength="100"/></label>
+        <TimeZonePicker v-model="a.timeZone" />
         <label class="admin-check"><input type="checkbox" v-model="a.active"/> Allow this person to sign in</label>
         <label class="admin-check"><input type="checkbox" v-model="a.automaticEmail"/> Send email surprises automatically</label>
         <p class="muted small">When a door is opened or a challenge unlocks an email surprise, send it right away. Turn this off to let the recipient press “Send this email” themselves. This does not control daily reminders or the gift email button.</p>

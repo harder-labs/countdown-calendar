@@ -5,7 +5,9 @@ import { request, errorMessage } from '../api'
 const props = defineProps<{ admin?: boolean }>()
 const route = useRoute()
 const email = ref(''); const busy = ref(false); const sent = ref(false); const error = ref('')
-async function send() {
+async function send(event: SubmitEvent) {
+  if (busy.value) return
+  email.value = String(new FormData(event.currentTarget as HTMLFormElement).get('email') ?? email.value).trim()
   busy.value = true; error.value = ''
   try {
     await request('/auth/request-link', { email: email.value, purpose: props.admin ? 'admin' : 'recipient', returnPath: typeof route.query.returnPath === 'string' ? route.query.returnPath : '/' })
@@ -21,7 +23,7 @@ async function send() {
       <p v-if="sent" role="status">If that email is allowed, a sign-in link is on its way. Open it within 15 minutes.</p>
       <form v-else @submit.prevent="send" class="challenge">
         <p>Enter your email address to receive a one-time sign-in link. No password needed.</p>
-        <label class="input-label">Email address<input type="email" v-model="email" autocomplete="email" required maxlength="254" /></label>
+        <label class="input-label" for="signin-email">Email address<input id="signin-email" name="email" type="email" v-model="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" /></label>
         <button class="primary" :disabled="busy" type="submit">{{ busy ? 'Sending…' : 'Email me a sign-in link' }}</button>
       </form>
       <p v-if="error" role="alert">{{ error }}</p>
