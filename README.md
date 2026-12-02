@@ -223,7 +223,7 @@ Open **Calendar studio**, select a recipient, and click **Create 24-day calendar
 2. Trivia question: “What did we build that day?”
 3. Photo: upload the memory. On the photo, set **Show after** to the trivia question.
 
-Items appear in the displayed order. **When the door opens** means a normal visible item; selecting an earlier challenge or email means the item stays hidden until that challenge is completed or that email is sent. Multiple items can depend on the same challenge. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
+Items appear in the displayed order. **Show after** appears only when you have an earlier challenge or email to choose from (or an existing dependency needs fixing). **When the door opens** means a normal visible item; selecting an earlier challenge or email means the item stays hidden until that challenge is completed or that email is sent. Multiple items can depend on the same challenge. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
 
 ![The calendar studio with fictional content](frontend/public/guide-assets/admin-studio.webp)
 
@@ -232,10 +232,12 @@ See [all ten content types, settings and examples](https://daydropcal.com/conten
 ### 4. Preview, save, and publish
 
 - **Save draft** stores your edits privately. Recipients still see the last published version.
-- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Nothing is actually emailed and no real progress is recorded.
+- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
 - **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
 
 ![Preview a fictional door, including the photo unlocked after trivia](frontend/public/guide-assets/admin-preview.webp)
+
+The studio remembers your recipient and selected day when you reload the same browser tab. Unsaved edits are retained in tab-local recovery storage when available; use **Save draft** for durable storage and access on another device. Explicit sign-out clears tab-local recovery.
 
 **Start small!** You can publish just days 1 and 2 and fill the rest as December progresses. All 24 doors appear on the recipient's calendar immediately; future locked doors look the same whether you have written them or not. New drafts or edits to future doors do not send a notification or expose the future content. Remember to publish each batch before those doors open. Published content for already available live doors is read-only; opened practice doors are read-only until you reset practice progress. If an empty door's date passes, it will gently ask the recipient to check back; you can still add and publish its first content.
 

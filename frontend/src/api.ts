@@ -20,8 +20,8 @@ export class ApiError extends Error { constructor(message: string, public status
 export class ConnectionError extends Error {
   constructor() { super('Could not connect to the calendar. Please try again.') }
 }
-export async function request<T>(path: string, body?: object, method = 'POST', options: { retryTransient?: boolean } = {}): Promise<T> {
-  const init: RequestInit = { credentials: 'same-origin', cache: 'no-store', ...(body === undefined ? {} : {
+export async function request<T>(path: string, body?: object, method = 'POST', options: { retryTransient?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+  const init: RequestInit = { signal: options.signal, credentials: 'same-origin', cache: 'no-store', ...(body === undefined ? {} : {
     method, headers: { 'Content-Type': 'application/json', 'X-Countdown-Request': '1' },
     // A command with no parameters needs no request body.
     body: Object.keys(body).length === 0 ? undefined : JSON.stringify(body)
@@ -36,7 +36,7 @@ export async function request<T>(path: string, body?: object, method = 'POST', o
       if (![502, 503, 504].includes(response.status) || attempt >= delays.length || !navigator.onLine) break
       await response.body?.cancel()
     } catch (error) {
-      if (!(error instanceof TypeError)) throw error
+      if (options.signal?.aborted || !(error instanceof TypeError)) throw error
       if (attempt >= delays.length || !navigator.onLine) {
         throw new ConnectionError()
       }

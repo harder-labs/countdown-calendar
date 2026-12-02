@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, request, errorMessage, type Day } from '../../api'
 import RichTextEditor from './RichTextEditor.vue'
 import PhotoEditor, { type PhotoInput } from './PhotoEditor.vue'
 import PhotoGallery from '../PhotoGallery.vue'
+import { readAdminSession, removeAdminSession, writeAdminSession } from './admin-session'
 
 type BlockType = 'message' | 'image' | 'gallery' | 'link' | 'trivia' | 'poll' | 'riddle' | 'gift' | 'email' | 'reveal'
 type Choice = { id: string; label: string }
@@ -24,7 +25,7 @@ type Block = Base & (
 type Calendar = {recipientId:string;days:Record<string,{blocks:Block[]}>}
 type Content = {season:{schemaVersion:number;year:number;calendars:Calendar[]};gifts:Record<string,{recipientId:string;date:string;blockId:string;code:string}>}
 type Snapshot = {content:Content;revision?:string;publishedRevision?:string;frozenDays:Record<string,number[]>}
-const props = defineProps<{ recipients:{id:string;displayName:string;isTest:boolean}[]; year:number }>()
+const props = defineProps<{ recipients:{id:string;displayName:string;isTest:boolean}[]; year:number; active:boolean }>()
 const emit = defineEmits<{ unauthorized: [] }>()
 const snapshot = ref<Snapshot>(); const draft = ref<Content>(); const dirty = ref(false)
 const selected = ref(''); const day = ref(1); const newType = ref<BlockType>('message')
@@ -33,6 +34,16 @@ const busy = ref(false); const error = ref(''); const feedback = ref('')
 const preview = ref<Day>(); const completed = ref<string[]>([]); const sent = ref<string[]>([])
 const progress = ref<{days:{day:number;opened:boolean;completedChallenges:number;sentEmails:number}[]}>()
 const dragIndex = ref<number>()
+const previewBusy = ref(false); const previewError = ref('')
+let previewController: AbortController | undefined
+let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+const recoveryStatus = ref('')
+const recoveryKey = () => 'draft-' + props.year
+const locationKey = () => 'location-' + props.year
+type RecoveredDraft = { content: Content; revision: string | null }
+type EditorLocation = { recipient: string; day: number; scrollY: number }
+let restored = false
+let recoveryEnabled = true
 const types: {type:BlockType;label:string}[] = [
   {type:'message',label:'Message'}, {type:'image',label:'Photo'}, {type:'gallery',label:'Photo slideshow'},
   {type:'link',label:'Website link'}, {type:'trivia',label:'Trivia question'}, {type:'poll',label:'Poll'},
@@ -46,27 +57,104 @@ const blocks = computed(() => current.value?.days[date(day.value)]?.blocks ?? []
 const frozen = computed(() => snapshot.value?.frozenDays[selected.value]?.includes(day.value) ?? false)
 const allDays = Array.from({length:24},(_,i)=>i+1)
 function fail(e:unknown) { if (e instanceof ApiError && e.status===401) emit('unauthorized'); else error.value=errorMessage(e) }
-function apply(s:Snapshot) { snapshot.value=s; draft.value=copy(s.content); for(const c of draft.value.season.calendars)for(const d of Object.values(c.days))for(const b of d.blocks)b.requires??=null; dirty.value=false; preview.value=undefined }
-async function load() {
-  if (dirty.value && !window.confirm('Discard unsaved draft changes?')) return
+function discardRecovery() {
+  clearTimeout(recoveryTimer)
+  removeAdminSession(recoveryKey())
+  recoveryStatus.value = ''
+}
+function persistRecovery() {
+  clearTimeout(recoveryTimer)
+  if (!recoveryEnabled || !dirty.value || !draft.value || !snapshot.value) return
+  const ok = writeAdminSession(recoveryKey(), { content: draft.value, revision: snapshot.value.revision ?? null })
+  recoveryStatus.value = ok ? recoveryStatus.value || 'Unsaved edits are kept in this browser tab. Save your draft for durable storage.' : 'Browser recovery storage is unavailable. Save your draft before leaving.'
+}
+function rememberLocation() {
+  if (!restored || !recoveryEnabled) return
+  const previous = readAdminSession<EditorLocation>(locationKey())
+  writeAdminSession(locationKey(), { recipient: selected.value, day: day.value, scrollY: props.active ? window.scrollY : previous?.scrollY ?? 0 })
+}
+function checkpoint() { rememberLocation(); persistRecovery() }
+function onVisibility() { if (document.visibilityState === 'hidden') checkpoint() }
+function clearPreview() {
+  previewController?.abort()
+  previewController = undefined
+  previewBusy.value = false
+  preview.value = undefined
+  previewError.value = ''
+}
+function apply(s:Snapshot) {
+  snapshot.value=s
+  draft.value=copy(s.content)
+  for(const c of draft.value.season.calendars)for(const d of Object.values(c.days))for(const b of d.blocks)b.requires??=null
+  dirty.value=false
+  discardRecovery()
+  clearPreview()
+}
+async function load(initial = !restored) {
+  if (!initial && dirty.value && !window.confirm('Discard unsaved draft changes?')) return
   busy.value=true; error.value=''; feedback.value=''
-  try { apply(await request<Snapshot>('/admin/season/draft')); selected.value ||= props.recipients[0]?.id ?? ''; cloneRecipient.value ||= selected.value }
-  catch(e){fail(e)} finally{busy.value=false}
+  try {
+    const saved = await request<Snapshot>('/admin/season/draft')
+    const recovered = initial ? readAdminSession<RecoveredDraft>(recoveryKey()) : undefined
+    const location = initial ? readAdminSession<EditorLocation>(locationKey()) : undefined
+    apply(saved)
+    if (recovered?.content?.season?.year === props.year && Array.isArray(recovered.content.season.calendars)) {
+      draft.value = recovered.content
+      dirty.value = true
+      // Keep the original revision: an older tab must not overwrite another
+      // administrator's changes. Identical retry payloads are safe server-side.
+      const conflict = (saved.revision ?? null) !== recovered.revision
+      snapshot.value = { ...saved, revision: recovered.revision ?? undefined }
+      recoveryStatus.value = conflict
+        ? 'Recovered unsaved edits from this tab; the server draft has changed. Save to check whether it is identical, or download a backup before reloading.'
+        : 'Recovered unsaved edits from this tab.'
+      persistRecovery()
+    }
+    if(initial) {
+      selected.value = props.recipients.some(a => a.id === location?.recipient) ? location!.recipient : props.recipients[0]?.id ?? ''
+      day.value = Number.isInteger(location?.day) && location!.day >= 1 && location!.day <= 24 ? location!.day : 1
+    } else if (!props.recipients.some(a => a.id === selected.value)) selected.value = props.recipients[0]?.id ?? ''
+    cloneRecipient.value ||= selected.value
+    restored = true
+    await nextTick()
+    if(initial && props.active && location?.scrollY) requestAnimationFrame(() => window.scrollTo(0, location.scrollY))
+  } catch(e){fail(e)} finally{busy.value=false}
 }
 async function save():Promise<boolean> {
-  if (!draft.value) return false
+  if (!draft.value || busy.value) return false
+  persistRecovery()
   busy.value=true; error.value=''
-  try { apply(await request<Snapshot>('/admin/season/draft',{content:draft.value,revision:snapshot.value?.revision??null},'PUT')); feedback.value='Draft saved.'; return true }
-  catch(e){fail(e);return false} finally{busy.value=false}
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { controller.abort(); reject(new Error('Save timed out.')) }, 15000)
+  })
+  try {
+    const saving = request<Snapshot>('/admin/season/draft',{content:draft.value,revision:snapshot.value?.revision??null},'PUT',{signal:controller.signal,retryTransient:true})
+    apply(await Promise.race([saving, deadline]))
+    feedback.value='Draft saved.'
+    return true
+  } catch(e) {
+    if(controller.signal.aborted) error.value='Saving timed out. Your edits are still here. Try Save draft again when connected.'
+    else if(e instanceof ApiError && e.status === 409) error.value='The server draft has changed. Download your draft backup before reloading, so you do not lose your edits.'
+    else fail(e)
+    return false
+  } finally{clearTimeout(timer);busy.value=false}
 }
 async function publish() {
-  if (!window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
+  if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
   busy.value=true;error.value=''
   try { apply(await request<Snapshot>('/admin/season/publish',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null})); feedback.value='Calendars published.' }
   catch(e){fail(e)} finally {busy.value=false}
 }
-function mark() { dirty.value=true; preview.value=undefined }
+function mark() {
+  dirty.value=true
+  feedback.value=''
+  clearPreview()
+  clearTimeout(recoveryTimer)
+  recoveryTimer = setTimeout(persistRecovery, 250)
+}
 function ensureCalendar() {
   if(!draft.value || !selected.value || current.value) return
   draft.value.season.calendars.push({recipientId:selected.value,days:Object.fromEntries(allDays.map(n=>[date(n),{blocks:[]}]))})
@@ -154,9 +242,33 @@ function setGift(block:Extract<Block,{type:'gift'}>,event:Event) {
   mark()
 }
 async function showPreview() {
-  if(dirty.value && !await save())return
-  busy.value=true;error.value=''
-  try{preview.value=await request<Day>('/admin/season/preview',{recipientId:selected.value,day:day.value,completed:completed.value,sentEmails:sent.value})}catch(e){fail(e)}finally{busy.value=false}
+  if (!blocks.value.length || previewBusy.value) return
+  clearPreview()
+  const controller = new AbortController()
+  previewController = controller
+  previewBusy.value=true
+  const timer = setTimeout(() => {
+    if (previewController !== controller) return
+    previewController = undefined
+    previewBusy.value = false
+    previewError.value = 'Preview timed out. Your draft is still here. Please try again.'
+    controller.abort()
+  }, 10000)
+  try {
+    const result = await request<Day>('/admin/season/preview', {
+      recipientId:selected.value, day:day.value, completed:completed.value, sentEmails:sent.value,
+      definition:{blocks:blocks.value}
+    }, 'POST', { signal:controller.signal, retryTransient:false })
+    if (previewController === controller) preview.value = result
+  } catch(e) {
+    if (previewController !== controller) return
+    if (controller.signal.aborted) previewError.value='Preview timed out. Your draft is still here. Please try again.'
+    else if (e instanceof ApiError && e.status === 401) emit('unauthorized')
+    else previewError.value=errorMessage(e)
+  } finally {
+    clearTimeout(timer)
+    if (previewController === controller) { previewController=undefined; previewBusy.value=false }
+  }
 }
 async function loadProgress() {
   if(!selected.value)return
@@ -180,29 +292,44 @@ async function importDraft(event:Event) {
   }catch(e){fail(e)}finally{busy.value=false}
 }
 function beginDrag(event:DragEvent,index:number) { dragIndex.value=index; event.dataTransfer?.setData('text/plain',String(index)); if(event.dataTransfer)event.dataTransfer.effectAllowed='move' }
-function beforeUnload(e:BeforeUnloadEvent){if(dirty.value){e.preventDefault();e.returnValue=''}}
-watch(()=>props.recipients,()=>{if(!selected.value)selected.value=props.recipients[0]?.id??'';if(!cloneRecipient.value)cloneRecipient.value=selected.value})
+function beforeUnload(e:BeforeUnloadEvent){checkpoint();if(dirty.value){e.preventDefault();e.returnValue=''}}
+watch(()=>props.recipients,()=>{if(restored && !props.recipients.some(a=>a.id===selected.value))selected.value=props.recipients[0]?.id??'';if(!cloneRecipient.value)cloneRecipient.value=selected.value})
 watch(selected,()=>{progress.value=undefined;void loadProgress()})
-watch([selected,day],()=>{preview.value=undefined;completed.value=[];sent.value=[]})
-onMounted(()=>{void load();window.addEventListener('beforeunload',beforeUnload)})
-onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
+watch([selected,day],()=>{clearPreview();completed.value=[];sent.value=[];rememberLocation()})
+watch([completed,sent],clearPreview,{deep:true})
+watch(()=>props.active,active=>{if(!active)checkpoint()})
+onMounted(()=>{
+  void load(true)
+  window.addEventListener('beforeunload',beforeUnload)
+  window.addEventListener('pagehide',checkpoint)
+  document.addEventListener('visibilitychange',onVisibility)
+})
+onUnmounted(()=>{
+  clearTimeout(recoveryTimer)
+  clearPreview()
+  window.removeEventListener('beforeunload',beforeUnload)
+  window.removeEventListener('pagehide',checkpoint)
+  document.removeEventListener('visibilitychange',onVisibility)
+})
+defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEnabled=false;discardRecovery()}})
 </script>
 <template>
   <section class="editor-panel">
     <div class="block editor-top">
       <div><p class="eyebrow">Create your calendar · {{ year }}</p><h2>Calendar studio</h2><p class="muted small">{{ dirty ? 'Unsaved draft changes' : snapshot?.publishedRevision ? 'Calendars published · edit your draft' : 'Draft saved privately · not yet published' }}</p></div>
-      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load">Reload draft</button></div>
+      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load()">Reload draft</button></div>
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
+      <p v-if="recoveryStatus" class="muted small" role="status">{{ recoveryStatus }}</p>
       <div class="editor-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Download draft backup</button><label class="input-label small">Restore draft backup (.json)<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
       <p class="muted small">Draft exports contain private gifts and content. Keep them out of public source control.</p>
     </div>
     <div v-if="draft" class="block">
-      <label class="input-label">Recipient<select v-model="selected"><option v-for="a in recipients" :key="a.id" :value="a.id">{{ a.displayName }}{{ a.isTest?' · Test':'' }}</option></select></label>
+      <label class="input-label">Recipient<select v-model="selected" :disabled="busy"><option v-for="a in recipients" :key="a.id" :value="a.id">{{ a.displayName }}{{ a.isTest?' · Test':'' }}</option></select></label>
       <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.days.filter(d=>d.opened).length}} of 24 opened · {{progress.days.reduce((n,d)=>n+d.completedChallenges,0)}} challenges complete · {{progress.days.reduce((n,d)=>n+d.sentEmails,0)}} email surprises sent</p><button class="secondary" @click="loadProgress">Refresh progress</button></div>
       <button v-if="!current && selected" class="primary" @click="ensureCalendar">Create 24-day calendar</button>
       <p v-else-if="!selected" class="muted">Create a recipient in the Recipients tab first.</p>
       <template v-if="current">
-        <p class="muted small">Start with just a few days. Fill the remaining doors and publish again before they open.</p><div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Read-only':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
+        <p class="muted small">Start with just a few days. Fill the remaining doors and publish again before they open.</p><div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" :disabled="busy" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Read-only':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
         <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door can no longer be edited because it is already available or has been opened in a practice calendar.</p>
         <fieldset class="editor-fieldset" :disabled="frozen || busy">
           <div class="editor-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
@@ -210,7 +337,7 @@ onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
           <p v-if="!blocks.length" class="muted">Add a message, photo or other item to start this door.</p>
           <article v-for="(block,i) in blocks" :key="block.id" class="editor-card" @dragover.prevent @drop.prevent="dragIndex!==undefined && move(dragIndex,i); dragIndex=undefined" @input="mark" @change="mark">
             <div class="editor-card-head"><strong><span v-if="!frozen" class="drag-handle" draggable="true" @dragstart="beginDrag($event,i)" @dragend="dragIndex=undefined" title="Drag to reorder">⠿ </span>{{i+1}} · {{types.find(t=>t.type===block.type)?.label}}</strong><div class="editor-toolbar"><button type="button" class="secondary" :disabled="i===0" @click="move(i,i-1)" :aria-label="'Move block '+(i+1)+' up'">↑</button><button type="button" class="secondary" :disabled="i===blocks.length-1" @click="move(i,i+1)" :aria-label="'Move block '+(i+1)+' down'">↓</button><button type="button" class="secondary" @click="duplicate(i)">Copy</button><button type="button" class="secondary" @click="remove(i)">Remove</button></div></div>
-            <label class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}</option></select></label>
+            <label v-if="block.requires || prerequisites(i).length" class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}</option></select></label>
             <RichTextEditor v-if="block.type==='message'" v-model:text="block.text" v-model:format="block.format" label="Message" @update:text="mark" @update:format="mark"/>
             <label v-else-if="block.type==='reveal'" class="input-label">Heading<input v-model="block.text"/></label>
             <PhotoEditor v-else-if="block.type==='image'" v-model="block.photo" @update:model-value="mark"/>
@@ -230,10 +357,11 @@ onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
             </template>
           </article>
         </fieldset>
-        <div class="preview-tools"><h2>Preview for recipient</h2><p class="muted small">See what this door looks like. Check the questions and emails below to pretend they are completed or sent; this does not change anyone’s progress or send real email. Changes are saved as a draft before previewing.</p>
+        <div class="preview-tools"><h2>Preview for recipient</h2><p class="muted small">See what this door looks like. Check the questions and emails below to pretend they are completed or sent; this does not change anyone’s progress or send real email. Preview uses your current edits without saving or publishing them.</p>
           <label class="admin-check" v-for="(block,i) in blocks.filter(b=>['trivia','poll','riddle'].includes(b.type))" :key="block.id"><input type="checkbox" :value="block.id" v-model="completed"/> Pretend {{types.find(t=>t.type===block.type)?.label.toLowerCase()}} {{i+1}} is completed</label>
           <label class="admin-check" v-for="(block,i) in blocks.filter(b=>b.type==='email')" :key="block.id"><input type="checkbox" :value="block.id" v-model="sent"/> Pretend email {{i+1}} was sent</label>
-          <button class="primary" :disabled="busy || !blocks.length" @click="showPreview">Preview this door</button>
+          <div class="editor-toolbar"><button class="primary" :disabled="previewBusy || busy || !blocks.length" @click="showPreview">{{ previewBusy ? 'Preparing preview…' : 'Preview this door' }}</button><button v-if="previewBusy" class="secondary" @click="clearPreview">Cancel preview</button></div>
+          <p v-if="previewError" class="editor-error" role="alert">{{ previewError }}</p>
           <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
         </div>
       </template>

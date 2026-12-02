@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
 import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
+import { clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
 interface Recipient {
   id: string; email: string; displayName: string; timeZone: string; active: boolean
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
 }
 const router = useRouter()
-const ready = ref(false); const year = ref(2026); const tab = ref<'calendar'|'recipients'|'mail'>('calendar')
+type AdminTab = 'calendar'|'recipients'|'mail'
+const ready = ref(false); const year = ref(2026); const tab = ref<AdminTab>('calendar')
+const editor = ref<InstanceType<typeof CalendarEditor>>()
+let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 const preview = ref(false)
 const mailbox = ref<{email:string; subject:string; text:string; sentAt:string}[]>([])
 async function loadMail() { try { mailbox.value = await request('/admin/preview-mail'); tab.value = 'mail' } catch (e) { handle(e) } }
@@ -29,14 +33,24 @@ async function load() {
   loading.value = true; error.value = ''
   try {
     const me = await request<{year:number;preview:boolean}>('/admin/me'); year.value = me.year; preview.value = me.preview
-    recipients.value = await request<Recipient[]>('/admin/recipients'); ready.value = true
+    recipients.value = await request<Recipient[]>('/admin/recipients')
+    if (!ready.value) {
+      const remembered = readAdminSession<AdminTab>('tab')
+      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'mail' && preview.value) tab.value = remembered
+      if (tab.value === 'mail') void loadMail()
+    }
+    ready.value = true
     for (const a of recipients.value) clocks[a.id] = a.testNow?.slice(0, 16) ?? ''
   } catch (e) { handle(e) } finally { loading.value = false }
 }
 async function act(fn: () => Promise<unknown>, msg: string) {
   if (busy.value) return
   busy.value = true; error.value = ''; feedback.value = ''
-  try { await fn(); feedback.value = msg; await load() } catch (e) { handle(e) } finally { busy.value = false }
+  const originalTab = tab.value
+  try {
+    await fn(); await load()
+    if (tab.value === originalTab && !error.value) feedback.value = msg
+  } catch (e) { handle(e) } finally { busy.value = false }
 }
 const instant = (value: string) => value ? new Date(value + 'Z').toISOString() : null
 async function create(event: SubmitEvent) {
@@ -60,9 +74,16 @@ function action(a: Recipient, name: 'reset' | 'revoke') {
   return act(() => request('/admin/recipients/' + a.id + '/' + name, {}), name === 'reset' ? 'Test progress reset.' : 'Sessions revoked.')
 }
 async function signOut() {
-  try { await request('/auth/logout', { purpose: 'admin' }); await router.replace('/admin/login') } catch (e) { handle(e) }
+  if (editor.value?.hasUnsavedChanges() && !window.confirm('Sign out and discard unsaved draft edits from this tab? Save your draft first to keep them.')) return
+  try { await request('/auth/logout', { purpose: 'admin' }); editor.value?.discardRecovery(); clearAdminSession(); await router.replace('/admin/login') } catch (e) { handle(e) }
 }
+watch(tab, value => { feedback.value = ''; error.value = ''; writeAdminSession('tab', value) })
+watch(feedback, value => {
+  clearTimeout(feedbackTimer)
+  if (value) feedbackTimer = setTimeout(() => { feedback.value = '' }, 4500)
+})
 onMounted(load)
+onUnmounted(() => clearTimeout(feedbackTimer))
 </script>
 <template>
   <div class="day-hero"><p class="eyebrow">Private administrator</p><h1>Calendar management</h1><p>Create and manage calendars for the people you love, or try things out with a practice calendar.</p></div>
@@ -71,7 +92,7 @@ onMounted(load)
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
     <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
-    <CalendarEditor v-if="ready" v-show="tab==='calendar'" :recipients="recipients" :year="year" @unauthorized="router.replace('/admin/login')"/>
+    <CalendarEditor v-if="ready" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
     <template v-if="tab==='mail'">
       <article class="block"><h2>Fictional preview mailbox</h2><p>Only this administrator can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>
       <article v-for="m in mailbox" :key="m.sentAt + m.email" class="block"><h3>{{ m.subject }}</h3><p>{{ m.email }} · {{ new Date(m.sentAt).toLocaleString() }}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.text }}</p><a v-if="signInLink(m.text)" :href="signInLink(m.text)" class="primary">Open test sign-in link</a></article>

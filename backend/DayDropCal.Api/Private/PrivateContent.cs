@@ -8,7 +8,7 @@ public sealed record PublishedSnapshot(SeasonPublication Content, string Revisio
 public sealed record DraftSnapshot(SeasonPublication Content, string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record SaveDraftRequest(SeasonPublication Content, string? Revision);
 public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
-public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails);
+public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null);
 
 public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time)
 {
@@ -38,7 +38,14 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     {
         await ValidateDraft(request.Content, ct);
         var existing = await blobs.Read<SeasonPublication>("content", draftKey, ct);
-        if (existing?.ETag.ToString() != request.Revision) throw new StorageConflictException();
+        if (existing?.ETag.ToString() != request.Revision)
+        {
+            // An interrupted response can leave the exact submitted draft already saved.
+            // An identical retry is safe; different content must never overwrite a newer draft.
+            if (existing is not null && JsonSerializer.Serialize(existing.Value, Json) == JsonSerializer.Serialize(request.Content, Json))
+                return await Draft(ct);
+            throw new StorageConflictException();
+        }
         if (!await blobs.Write("content", draftKey, request.Content, existing?.ETag, ct)) throw new StorageConflictException();
         return await Draft(ct);
     }
@@ -61,10 +68,17 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
 
     public async Task<PrivateCalendarDay?> Preview(PreviewRequest input, CancellationToken ct)
     {
-        var draft = await Draft(ct);
         if (input.Day is < 1 or > 24) return null;
-        var calendar = draft.Content.Season.Calendars.SingleOrDefault(c => c.RecipientId == input.RecipientId);
-        if (calendar is null || !calendar.Days.TryGetValue(new DateOnly(options.Year, 12, input.Day), out var day)) return null;
+        // Preview exactly the in-memory door the administrator is editing. No draft
+        // save, publication read, progress scan, or external email is needed.
+        var day = input.Definition;
+        if (day is null)
+        {
+            var draft = (await blobs.Read<SeasonPublication>("content", draftKey, ct))?.Value
+                ?? (await Published(ct))?.Content;
+            var calendar = draft?.Season.Calendars.SingleOrDefault(c => c.RecipientId == input.RecipientId);
+            if (calendar is null || !calendar.Days.TryGetValue(new DateOnly(options.Year, 12, input.Day), out day)) return null;
+        }
         try { SeasonValidator.ValidateDay(day); }
         catch (InvalidDataException ex) { throw new CalendarRuleException(ex.Message); }
         var progress = new DayProgress { FirstOpenedAt = time.GetUtcNow() };

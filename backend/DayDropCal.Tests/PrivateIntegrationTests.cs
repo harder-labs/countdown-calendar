@@ -119,12 +119,25 @@ public sealed class PrivateIntegrationTests
             var edited = season with { Calendars = [season.Calendars[0], season.Calendars[1] with { Days = copyDays }] };
             var saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
             var revision = saved.GetProperty("revision").GetString();
-            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null })).StatusCode);
+            var repeated = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = (string?)null }));
+            Assert.Equal(revision, repeated.GetProperty("revision").GetString());
+            Assert.Equal(HttpStatusCode.Conflict, (await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(season, gifts), revision = (string?)null })).StatusCode);
             Assert.Contains("Bob-only", await bob.GetStringAsync("/api/years/2026/days/1", ct));
             var preview = await (await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, completed = new[] { "puzzle" }, sentEmails = new[] { "mail" } })).Content.ReadAsStringAsync(ct);
             Assert.Contains("Alice-after-email", preview);
             Assert.Contains("/api/admin/media/", preview);
             Assert.DoesNotContain("ALICE-FICTIONAL", preview);
+            // Unsaved-door preview never writes the season or recipient progress.
+            var unsavedDoor = new DayDefinition([new MessageDefinition("note", null, "An unsaved fictional preview message")]);
+            var unsavedRequest = new { recipientId = aId, day = 3, definition = unsavedDoor, completed = Array.Empty<string>(), sentEmails = Array.Empty<string>() };
+            var inline = await Post(admin, "/api/admin/season/preview", unsavedRequest);
+            Assert.Equal(HttpStatusCode.OK, inline.StatusCode);
+            Assert.Contains("An unsaved fictional preview message", await inline.Content.ReadAsStringAsync(ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, "/api/admin/season/preview", unsavedRequest)).StatusCode);
+            Assert.Equal(revision, (await Json(await admin.GetAsync("/api/admin/season/draft", ct))).GetProperty("revision").GetString());
+            var invalidPreview = await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, definition = new DayDefinition([new MessageDefinition("note", null, "")]) });
+            Assert.Equal(HttpStatusCode.BadRequest, invalidPreview.StatusCode);
+
             Assert.Empty(Directory.GetFiles(mailbox, "content-*.json"));
             Assert.Null(await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct));
             var frozenDays = season.Calendars[0].Days.ToDictionary();

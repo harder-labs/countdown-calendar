@@ -571,7 +571,9 @@ async function testStudio(admin, page, approvedRevision) {
     assert.ok(recipient?.isTest)
   }
   await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+  assert.equal(await page.getByText('Recipient created.',{exact:true}).count(),0)
   await page.locator('.editor-panel select').first().selectOption(recipient.id)
+  if (hasCalendar) await page.locator('.editor-days button').first().click()
   const cards=page.locator('.editor-card')
   if(!hasCalendar) await page.getByRole('button',{name:'Create 24-day calendar'}).click()
   else {
@@ -584,6 +586,7 @@ async function testStudio(admin, page, approvedRevision) {
     return cards.last()
   }
   const note=await add('message')
+  assert.equal(await note.getByLabel('Show after').count(),0)
   await note.getByLabel('Message',{exact:true}).fill('Studio-authored fictional message')
   await note.getByLabel('Formatting').selectOption('markdown')
   await note.getByLabel('Message',{exact:true}).fill('**Studio-authored fictional message**')
@@ -616,6 +619,15 @@ async function testStudio(admin, page, approvedRevision) {
   await photo.locator('img').evaluate(img=>img.decode())
   await photo.getByLabel('Photo description').fill('Studio fictional photo')
   await photo.getByLabel('Caption (optional)').fill('A test caption')
+  // Simulate the mobile browser evicting the tab while editing.
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')))
+  const acceptReload=dialog=>dialog.accept()
+  page.on('dialog',acceptReload)
+  try { await page.reload() } finally { page.off('dialog',acceptReload) }
+  await page.getByText('Recovered unsaved edits from this tab.',{exact:true}).waitFor()
+  assert.equal(await page.locator('.editor-panel select').first().inputValue(), recipient.id)
+  assert.equal(await cards.last().getByLabel('Caption (optional)').inputValue(),'A test caption')
+  const revisionBeforePreview=(await api(admin,preview,'/api/admin/season/draft')).revision
   await page.getByRole('button',{name:'Preview this door'}).click()
   const previewPaper=page.locator('.preview-paper')
   await previewPaper.getByText('Studio riddle').waitFor()
@@ -625,6 +637,7 @@ async function testStudio(admin, page, approvedRevision) {
   await page.getByRole('button',{name:'Preview this door'}).click()
   await previewPaper.getByText('Studio gated reveal').waitFor()
   await previewPaper.getByRole('img',{name:'Studio fictional photo'}).evaluate(img=>img.decode())
+  assert.equal((await api(admin,preview,'/api/admin/season/draft')).revision, revisionBeforePreview)
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'Publish calendars'}).click()
   await page.getByText('Calendars published.',{exact:true}).waitFor()
@@ -638,8 +651,8 @@ async function testStudio(admin, page, approvedRevision) {
   await session.page.getByText('Studio gated reveal',{exact:true}).waitFor()
   await session.page.getByRole('img',{name:'Studio fictional photo'}).evaluate(img=>img.decode())
   await session.context.close()
-  await page.getByRole('button',{name:'Reload',exact:true}).click()
-  await page.getByText('This door is frozen to preserve an available day or existing test progress.').waitFor()
+  await page.getByRole('button',{name:'Reload draft',exact:true}).click()
+  await page.getByText('This door can no longer be edited because it is already available or has been opened in a practice calendar.').waitFor()
   await page.getByRole('button',{name:'Preview mailbox'}).click()
   await page.getByRole('heading',{name:'Fictional preview mailbox'}).waitFor()
   await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
