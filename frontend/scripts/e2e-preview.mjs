@@ -721,7 +721,7 @@ async function testStudio(admin, page, approvedRevision) {
   const mail=await add('email')
   await mail.getByLabel('Show after').selectOption({label:'Riddle · 1'})
   await mail.getByLabel('Email subject').fill('Studio gated email')
-  await mail.getByLabel('Email message').fill('Fictional test email authored in the studio')
+  await mail.getByLabel('Email message',{exact:true}).fill('Fictional test email authored in the studio')
   const reveal=await add('reveal')
   await reveal.getByLabel('Heading').fill('Studio gated reveal')
   await reveal.getByLabel('Show after').selectOption({label:'Email surprise · 3'})
