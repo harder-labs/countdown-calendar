@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "3414166187323405483"
+      "templateHash": "9950037170536799459"
     }
   },
   "parameters": {
@@ -324,6 +324,14 @@
     "verificationId": {
       "type": "string",
       "value": "[reference(resourceId('Microsoft.App/containerApps', parameters('name')), '2024-03-01').customDomainVerificationId]"
+    },
+    "calendarUrl": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.App/containerApps', parameters('name')), '2024-03-01').configuration.ingress.fqdn)]"
+    },
+    "adminUrl": {
+      "type": "string",
+      "value": "[format('https://{0}/admin/login', reference(resourceId('Microsoft.App/containerApps', parameters('name')), '2024-03-01').configuration.ingress.fqdn)]"
     }
   }
 }

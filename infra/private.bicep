@@ -172,3 +172,5 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
 output appName string = app.name
 output defaultHostname string = app.properties.configuration.ingress.fqdn
 output verificationId string = app.properties.customDomainVerificationId
+output calendarUrl string = 'https://${app.properties.configuration.ingress.fqdn}'
+output adminUrl string = 'https://${app.properties.configuration.ingress.fqdn}/admin/login'

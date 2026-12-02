@@ -1,6 +1,6 @@
 # Set up your own DayDropCal instance
 
-Create a private calendar for your family using your own Azure account. You do not need to install Docker, write code, or run dozens of terminal commands. A guided installer does the infrastructure work for you.
+Create a private calendar for your family using your own Azure account. You do not need to install Docker, write code, or run dozens of terminal commands. An Azure deployment form does the infrastructure work for you. No terminal is required.
 
 ## Before you start
 
@@ -19,7 +19,22 @@ In the Resend dashboard:
 
 [Resend domain instructions](https://resend.com/docs/dashboard/domains/introduction)
 
-## 2. Run the guided Azure installer
+## 2. Deploy your calendar to Azure
+
+**[Deploy to Azure — open the setup form](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fharder-labs%2Fdaydropcal%2Fmain%2Finfra%2Fazuredeploy.json)**
+
+Azure opens a deployment form in your own account. No code or terminal commands are necessary.
+
+1. Select your subscription and create a **new resource group** (for example, `daydropcal-family`). Choose a hosting region.
+2. Leave the generated app name, location, image, registry, public origin, and existing environment settings at their defaults. Set the calendar year, your administrator email, and sender. For the sender, use the format `Family Countdown <calendar@notify.example.com>`.
+3. Enter your Resend sending-only key in the secure API key field. Click **Review + create**, then **Create**. Review the Azure costs before confirming.
+4. When deployment finishes, open **Outputs** and copy the `adminUrl` and `calendarUrl`. Azure may take another minute or two to start the app.
+
+The template uses a reviewed, prebuilt DayDropCal release, secure Blob Storage, managed identity, and one small Container App. No container registry or separate database is needed.
+
+If Azure reports an environment quota limit, use the guided installer below. It can select an existing Container Apps environment while keeping the new app and storage separate.
+
+### Alternative: Run the guided Azure installer
 
 Open [Azure Cloud Shell](https://shell.azure.com/) in your browser, select **Bash**, and sign in. Choose an ephemeral session if Azure offers one. The required Azure tools are already installed.
 
@@ -31,23 +46,23 @@ git clone https://github.com/harder-labs/daydropcal.git && cd daydropcal && bash
 
 Answer the prompts for your subscription, region, calendar year, administrator email and verified sender. Review the resources and confirm creation, then enter your sending-only Resend key at the hidden prompt. The installer creates a separate Azure resource group, private storage, managed identity, and a secure Container App. It uses a versioned prebuilt image when publicly available, or builds the application in Azure if necessary (the latter adds a Basic Container Registry and its costs). There is no local Docker installation.
 
-Allow several minutes for Azure to provision the resources. A single small warm replica keeps the private calendar and its reminder service running. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and set a budget alert in Cost Management. The installer does not create or send any recipient emails.
+For either deployment method, allow several minutes for Azure to provision the resources. A single small warm replica keeps the private calendar and its reminder service running. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and set a budget alert in Cost Management. The installer does not create or send any recipient emails.
 
 If the installation stops, inspect the new resource group in the Azure portal before retrying. The installer will never delete or modify an existing instance.
 
 ## 3. Sign in and create your calendar
 
-When setup finishes, it prints your private calendar URL and administrator sign-in URL. Open the admin link, enter your administrator email, and follow the magic link in your inbox. You can now [create your first calendar](/create-calendar). No separate admin hostname is necessary.
+Use the administrator and calendar URLs from the Azure deployment outputs or guided installer. Open the admin link, enter your administrator email, and follow the magic link in your inbox. You can now [create your first calendar](/create-calendar). No separate admin hostname is necessary.
 
 ## Optional: Use your own website address
 
-The generated Azure HTTPS address works immediately. If you prefer a subdomain such as `calendar.example.com`, run this from the same checkout:
+The generated Azure HTTPS address works immediately. If you prefer a subdomain such as `calendar.example.com`, open Azure Cloud Shell in Bash, clone the repository if you have not already done so, and run:
 
 ```sh
-bash scripts/configure-domain.sh
+git clone https://github.com/harder-labs/daydropcal.git && cd daydropcal && bash scripts/configure-domain.sh
 ```
 
-It asks for your new resource group and app, prints the two DNS records to add at your registrar, then binds an Azure-managed HTTPS certificate after you confirm DNS is ready. Your sign-in URL changes to the new domain. Do this before sending invitations. For a root domain, see the advanced instructions.
+If you already cloned the repository, run just `bash scripts/configure-domain.sh` from that directory. It asks for your new resource group and app, prints the two DNS records to add at your registrar, then binds an Azure-managed HTTPS certificate after you confirm DNS is ready. Your sign-in URL changes to the new domain. Do this before sending invitations. For a root domain, see the advanced instructions.
 
 ## Need help from an AI assistant?
 

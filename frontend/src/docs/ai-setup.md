@@ -4,7 +4,7 @@ This guide is for a human working with an AI assistant or coding agent. It is a 
 
 ## Instructions for the assistant
 
-Help the user install a new, independent private DayDropCal instance using the official repository at [harder-labs/daydropcal](https://github.com/harder-labs/daydropcal). Walk through one step at a time, explain any manual actions in plain language, and continue after the user confirms completion. If you have terminal access, use the same installer; if not, guide the user to Azure Cloud Shell. Do not require the user to understand Bicep, Docker, or Azure CLI.
+Help the user install a new, independent private DayDropCal instance using the official repository at [harder-labs/daydropcal](https://github.com/harder-labs/daydropcal). Walk through one step at a time, explain any manual actions in plain language, and continue after the user confirms completion. Offer the no-terminal Azure Portal deployment form first. If the user prefers a guided terminal workflow or has Azure quota constraints, use the installer in Azure Cloud Shell or an authenticated local terminal. Do not require the user to understand Bicep, Docker, or Azure CLI.
 
 ### 1. Gather the non-secret choices
 
@@ -25,7 +25,9 @@ If necessary, guide the user through the Resend dashboard: add a domain they con
 
 Explain that hosting, storage and any registry builds are billable. Confirm the specific subscription, region and new resource group before creating resources. Never reuse or change existing resource groups without explicit authorization.
 
-Open [Azure Cloud Shell](https://shell.azure.com/) in Bash, or use a local authenticated Azure CLI. Inspect the installer in the public repository before running it. Run:
+For a browser-only installation, open the [Azure Portal deployment form](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fharder-labs%2Fdaydropcal%2Fmain%2Finfra%2Fazuredeploy.json). Select a **new** resource group, confirm subscription and region, leave the default image and other infrastructure inputs alone, enter year, administrator email, sender, and have the user enter the secure key directly. Review and create. After deployment, use the `calendarUrl` and `adminUrl` outputs. If a quota error prevents creating an environment, do not attempt to change existing calendars; offer the guided installer, which supports optional reuse of an existing environment.
+
+For the guided alternative, open [Azure Cloud Shell](https://shell.azure.com/) in Bash, or use a local authenticated Azure CLI. Inspect the installer in the public repository before running it. Run:
 
 ```sh
 git clone https://github.com/harder-labs/daydropcal.git && cd daydropcal && bash scripts/setup-azure.sh
@@ -37,7 +39,7 @@ Do not weaken access controls, turn on shared storage keys, expose blob containe
 
 ### 4. Verify and hand over
 
-The installer verifies health and prints the real HTTPS calendar and administrator URLs. Check the app's health endpoint and admin sign-in page; don't request a sign-in email unless the user wants to do so. The administrator signs in on their own device using the email link. Never ask them to share the link.
+The installer verifies health and prints the real HTTPS calendar and administrator URLs; the Portal deployment provides those same URLs in its Outputs tab. Check the app's health endpoint and admin sign-in page; don't request a sign-in email unless the user wants to do so. The administrator signs in on their own device using the email link. Never ask them to share the link.
 
 If a custom subdomain is desired, guide the user through `bash scripts/configure-domain.sh`, confirm ownership and the exact DNS records before binding, and check HTTPS on the new URL. Configure the domain before sharing invitations.
 
