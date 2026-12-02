@@ -126,6 +126,14 @@ assert any(b.get('code') == 'DEMO-NOT-REDEEMABLE' for b in correct['day']['block
 assert any(b.get('code') == 'DEMO-NOT-REDEEMABLE' for b in call(base + '/days/5')['blocks'])
 video = next(b for b in call(base + '/days/2')['blocks'] if b['type']=='video')
 assert video['provider']=='Video file' and video['url'].endswith('flower.mp4') and 'embedUrl' not in video
+assert video['hasReward'] and not video['completed'] and not video.get('autoPlay')
+video_path = base + '/days/2/videos/flower-video/started'
+call(video_path, {}, expected=409)
+assert all(b['id']!='flower-reveal' for b in call(base + '/days/2/open', {})['blocks'])
+call(base + '/days/2/videos/not-a-video/started', {}, expected=409)
+for _ in range(2):
+    assert any(b['id']=='flower-reveal' for b in call(video_path,{})['blocks'])
+assert any(b['id']=='flower-reveal' for b in call(base + '/days/2')['blocks'])
 third = base + '/days/3'
 assert all(b['type'] != 'riddle' for b in call(third + '/open', {})['blocks'])
 poll = call(third + '/challenges/winter-choice/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'cocoa'})

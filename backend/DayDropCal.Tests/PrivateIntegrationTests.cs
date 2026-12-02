@@ -63,6 +63,11 @@ public sealed class PrivateIntegrationTests
             var admin = attempts[0].IsSuccessStatusCode ? admin1 : admin2;
             Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            var formatting = await Json(await Post(admin, "/api/admin/format-preview", new { text = "**Hello**\n\n<script>alert(1)</script>" }));
+            var formatted = formatting.GetProperty("html").GetString()!;
+            Assert.Contains("<strong>Hello</strong>", formatted);
+            Assert.DoesNotContain("<script>", formatted);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(anon, "/api/admin/format-preview", new { text = "test" })).StatusCode);
             Assert.Equal(0, (await Json(await admin.GetAsync("/api/admin/recipients", ct))).GetArrayLength());
 
             var a = await Json(await Post(admin, "/api/admin/recipients", new { email = "alice@example.test", displayName = "Alice", timeZone = "America/Chicago", isTest = false }));
@@ -135,6 +140,9 @@ public sealed class PrivateIntegrationTests
             Assert.Contains("Bob-only", await bob.GetStringAsync("/api/years/2026/days/1", ct));
             var preview = await (await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, completed = new[] { "puzzle" }, sentEmails = new[] { "mail" } })).Content.ReadAsStringAsync(ct);
             Assert.Contains("Alice-after-email", preview);
+            Assert.DoesNotContain("Alice-after-video", preview);
+            var videoPreview = await (await Post(admin, "/api/admin/season/preview", new { recipientId = aId, day = 3, completed = new[] { "puzzle" }, startedVideos = new[] { "video" } })).Content.ReadAsStringAsync(ct);
+            Assert.Contains("Alice-after-video", videoPreview);
             Assert.Contains("/api/admin/media/", preview);
             Assert.DoesNotContain("ALICE-FICTIONAL", preview);
             // Unsaved-door preview never writes the season or recipient progress.
@@ -200,6 +208,7 @@ public sealed class PrivateIntegrationTests
             const string day = "/api/years/2026/days/3";
             var opened = await (await Post(alice, day + "/open", new { })).Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.DoesNotContain("ALICE-FICTIONAL", opened);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(alice, day + "/videos/video/started", new { })).StatusCode);
             Assert.DoesNotContain("acceptedAnswers", opened);
             Assert.Equal(HttpStatusCode.NotFound, (await alice.GetAsync(day + "/blocks/photo/media/0", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Locked, (await alice.GetAsync("/api/years/2026/days/6/blocks/photo/media/0", ct)).StatusCode);
@@ -208,6 +217,10 @@ public sealed class PrivateIntegrationTests
             Assert.All(concurrent, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             var reveal = await alice.GetStringAsync(day, ct);
             Assert.Contains("ALICE-FICTIONAL", reveal); Assert.DoesNotContain("BOB-FICTIONAL", reveal); Assert.Contains("Alice-after-email", reveal);
+            Assert.DoesNotContain("Alice-after-video", reveal);
+            var videoStarts = await Task.WhenAll(Post(alice, day + "/videos/video/started", new { }), Post(alice, day + "/videos/video/started", new { }));
+            Assert.All(videoStarts, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+            Assert.Contains("Alice-after-video", await alice.GetStringAsync(day, ct));
             Assert.DoesNotContain("demoEmailSubject", reveal);
             Assert.DoesNotContain("demoEmailText", reveal);
             Assert.DoesNotContain(mediaId, reveal);
@@ -220,6 +233,7 @@ public sealed class PrivateIntegrationTests
             var progress = (await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct))!.Value;
             Assert.Single(progress.Challenges["puzzle"].Outcomes);
             Assert.Single(progress.SentEmailBlocks);
+            Assert.Contains("video", progress.StartedVideoBlocks);
             var deliveryKey = Assert.Single(await blobs.Keys("state", "deliveries/content-", ct));
             var delivery = (await blobs.Read<EmailDelivery>("state", deliveryKey, ct))!.Value;
             Assert.Equal(1, delivery.Attempts);
@@ -311,7 +325,9 @@ public sealed class PrivateIntegrationTests
             new RiddleDefinition("puzzle", null, "What falls in winter?", ["snowflake"], 5),
             new GiftDefinition("gift", "puzzle", "Fictional shop", "A test", "Sample", "gift-" + id),
             new EmailDefinition("mail", "puzzle", "Fictional message", "Only test mail"),
-            new MessageDefinition("after", "mail", name + "-after-email")]);
+            new MessageDefinition("after", "mail", name + "-after-email"),
+            new VideoDefinition("video", "puzzle", "Fictional video", "https://example.test/clip.mp4", true),
+            new RevealDefinition("video-reward", "video", name + "-after-video")]);
         if (mediaId is not null)
         {
             var day = days[new DateOnly(2026, 12, 3)];

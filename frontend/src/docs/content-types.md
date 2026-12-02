@@ -1,6 +1,6 @@
 # Content types and ideas
 
-Each door can contain up to 40 items in any order. Combine them to tell a story. Use **Show after** to hide items behind an earlier trivia question, poll, riddle or email surprise. The following screenshots come from the fictional public demo; none are real family content.
+Each door can contain up to 40 items in any order. Combine them to tell a story. Use **Show after** to hide items behind an earlier trivia question, poll, riddle, video or email surprise. The following screenshots come from the fictional public demo; none are real family content.
 
 ## Message
 
@@ -28,13 +28,13 @@ Give a link a friendly label and an HTTPS website address. Use it to share a pla
 
 ## Video
 
-Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
+Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. Turn on **Automatically load and try to play** if you want the player to appear and attempt playback as soon as the video is revealed. Browsers may block automatic playback with sound, so recipients can always tap Play. Add another item after the video and select it in **Show after** to reveal that item when playback starts. If an external player prevents playback detection, the recipient can confirm that they played it. This is a storytelling interaction, not proof the video was watched. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
 
 ![A fictional video surprise with a load-player button](/guide-assets/type-video.webp)
 
 ## Spotify track
 
-Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify's player or open the song in Spotify. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
+Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify’s player or open the song in Spotify. **Automatically load and try to play** attempts to start a song when the item appears; Spotify or the browser may require a tap. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
 
 ![A fictional Spotify song surprise](/guide-assets/type-spotify.webp)
 

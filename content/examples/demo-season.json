@@ -47,6 +47,12 @@
               "requires": null,
               "label": "A little moment of spring (sample video)",
               "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+            },
+            {
+              "type": "reveal",
+              "id": "flower-reveal",
+              "requires": "flower-video",
+              "text": "A little bit of sunshine makes winter brighter!"
             }
           ]
         },
@@ -411,6 +417,12 @@
               "requires": null,
               "label": "YouTube player demonstration",
               "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE"
+            },
+            {
+              "type": "reveal",
+              "id": "youtube-reveal",
+              "requires": "youtube-video",
+              "text": "You found another little surprise!"
             }
           ]
         },

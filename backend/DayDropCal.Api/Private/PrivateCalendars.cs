@@ -93,6 +93,17 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return new { result.Outcome, result.AttemptsRemaining, day = await ReadDay(day, ct) };
     }
 
+    public async Task<PrivateCalendarDay> VideoStarted(PrivateDayContext day, string id, CancellationToken ct)
+    {
+        await blobs.Change<DayProgress, bool>("state", day.ProgressKey, current =>
+        {
+            if (current?.FirstOpenedAt is null) throw new CalendarRuleException("Open the door before playing a video.", 409);
+            return (DayRules.MarkVideoStarted(day.Definition, current, id) ? current : null, true);
+        }, ct);
+        if (day.Account.AutomaticEmail) await DispatchEligible(day, null, ct);
+        return await ReadDay(day, ct);
+    }
+
     public async Task<PrivateCalendarDay> SendEmail(PrivateDayContext day, string id, CancellationToken ct)
     {
         var progress = (await blobs.Read<DayProgress>("state", day.ProgressKey, ct))?.Value ?? new();

@@ -11,6 +11,7 @@ public sealed class DayProgress
     public DateTimeOffset? FirstOpenedAt { get; set; }
     public Dictionary<string, ChallengeProgress> Challenges { get; init; } = new();
     public HashSet<string> SentEmailBlocks { get; init; } = new();
+    public HashSet<string> StartedVideoBlocks { get; init; } = new();
 }
 
 public sealed class ChallengeProgress
@@ -27,12 +28,13 @@ public sealed record VisibleBlock(string Id, string Type, string? Text = null, s
     string? Prompt = null, IReadOnlyList<Choice>? Choices = null, bool? Completed = null, int? AttemptsRemaining = null,
     string? Hint = null, bool? HasReward = null, string? SelectedChoice = null,
     string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null, string? Html = null, IReadOnlyList<VisiblePhoto>? Photos = null,
-    string? DemoEmailSubject = null, string? DemoEmailText = null, string? EmbedUrl = null, string? Provider = null);
+    string? DemoEmailSubject = null, string? DemoEmailText = null, string? EmbedUrl = null, string? Provider = null, bool? AutoPlay = null);
 
 public static class DayRules
 {
     public static bool IsVisible(BlockDefinition block, DayProgress progress) => block.Requires is null
         || progress.SentEmailBlocks.Contains(block.Requires)
+        || progress.StartedVideoBlocks.Contains(block.Requires)
         || progress.Challenges.TryGetValue(block.Requires, out var prerequisite) && prerequisite.Completed;
 
     public static IEnumerable<EmailDefinition> EligibleEmails(DayDefinition day, DayProgress progress) => day.Blocks
@@ -44,6 +46,15 @@ public static class DayRules
         if (progress.FirstOpenedAt is null || !day.Blocks.OfType<EmailDefinition>().Any(email => email.Id == id && IsVisible(email, progress)))
             throw new CalendarRuleException("Email is not available to send.", 409);
         progress.SentEmailBlocks.Add(id);
+    }
+
+    // Playback is an interaction, not proof the recipient watched the video.
+    // The report is idempotent and only accepted for a visible video in an opened door.
+    public static bool MarkVideoStarted(DayDefinition day, DayProgress progress, string id)
+    {
+        if (progress.FirstOpenedAt is null || !day.Blocks.OfType<VideoDefinition>().Any(v => v.Id == id && IsVisible(v, progress)))
+            throw new CalendarRuleException("This video is not available.", 409);
+        return progress.StartedVideoBlocks.Add(id);
     }
 
     public static IReadOnlyList<VisibleBlock> Project(DayDefinition day, DayProgress progress, Func<GiftDefinition, string?> resolveGift,
@@ -59,8 +70,8 @@ public static class DayRules
             {
                 MessageDefinition m => new VisibleBlock(m.Id, "message", Text: m.Format == "markdown" ? null : m.Text, Html: RichText.Render(m.Text, m.Format)),
                 LinkDefinition l => new VisibleBlock(l.Id, "link", Label: l.Label, Url: l.Url),
-                VideoDefinition v => Media(v.Id, "video", v.Label, EmbeddedMedia.Video(v.Url)),
-                SpotifyDefinition s => Media(s.Id, "spotify", s.Label, EmbeddedMedia.Spotify(s.Url)),
+                VideoDefinition v => Media(v.Id, "video", v.Label, EmbeddedMedia.Video(v.Url), v.AutoPlay) with { Completed = progress.StartedVideoBlocks.Contains(v.Id), HasReward = reward },
+                SpotifyDefinition s => Media(s.Id, "spotify", s.Label, EmbeddedMedia.Spotify(s.Url), s.AutoPlay),
                 TriviaDefinition t => new VisibleBlock(t.Id, "trivia", Prompt: t.Prompt, Choices: t.Choices, Completed: completed, AttemptsRemaining: t.MaxAttempts - attempts, Hint: GetHint(t, attempts, completed), HasReward: reward),
                 PollDefinition p => new VisibleBlock(p.Id, "poll", Prompt: p.Prompt, Choices: p.Choices, Completed: completed, SelectedChoice: state?.SelectedChoice, HasReward: reward),
                 RiddleDefinition r => new VisibleBlock(r.Id, "riddle", Prompt: r.Prompt, Completed: completed, AttemptsRemaining: r.MaxAttempts - attempts, Hint: GetHint(r, attempts, completed), HasReward: reward),
@@ -72,10 +83,10 @@ public static class DayRules
                 _ => throw new InvalidDataException("Unknown block type.")
             };
         }).ToArray();
-        static VisibleBlock Media(string id, string type, string label, EmbeddedMediaLink? link)
+        static VisibleBlock Media(string id, string type, string label, EmbeddedMediaLink? link, bool autoPlay)
         {
             if (link is null) throw new InvalidDataException("Invalid embedded media link.");
-            return new(id, type, Label: label, Url: link.Url, EmbedUrl: link.EmbedUrl, Provider: link.Provider);
+            return new(id, type, Label: label, Url: link.Url, EmbedUrl: link.EmbedUrl, Provider: link.Provider, AutoPlay: autoPlay ? true : null);
         }
         IReadOnlyList<VisiblePhoto> Photos(BlockDefinition block) => GetPhotos(block)
             .Select((photo, index) => new VisiblePhoto(mediaUrl?.Invoke(block.Id, index, photo) ?? "", photo.Alt, photo.Caption)).ToArray();

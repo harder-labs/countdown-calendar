@@ -39,7 +39,7 @@ public static partial class SeasonValidator
         {
             if (block is null) throw new InvalidDataException("Block cannot be null.");
             Require(Id(block.Id) && seen.Add(block.Id), "Invalid or duplicate block ID.");
-            Require(block.Requires is null || prerequisites.Contains(block.Requires), "A gate must reference an earlier challenge or email in the same day.");
+            Require(block.Requires is null || prerequisites.Contains(block.Requires), "A gate must reference an earlier challenge, video or email in the same day.");
             switch (block)
             {
                 case MessageDefinition message:
@@ -50,6 +50,7 @@ public static partial class SeasonValidator
                     break;
                 case VideoDefinition video:
                     Require(Text(video.Label, 200) && EmbeddedMedia.Video(video.Url) is not null, "Video needs a title and a YouTube, Vimeo or direct HTTPS video file link.");
+                    prerequisites.Add(block.Id);
                     break;
                 case SpotifyDefinition spotify:
                     Require(Text(spotify.Label, 200) && EmbeddedMedia.Spotify(spotify.Url) is not null, "Spotify track needs a title and a Spotify song sharing link.");

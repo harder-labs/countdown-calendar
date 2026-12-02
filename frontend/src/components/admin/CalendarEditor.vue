@@ -17,8 +17,8 @@ type Block = Base & (
   | {type:'image';photo:PhotoInput}
   | {type:'gallery';photos:PhotoInput[]}
   | {type:'link';label:string;url:string}
-  | {type:'video';label:string;url:string}
-  | {type:'spotify';label:string;url:string}
+  | {type:'video';label:string;url:string;autoPlay?:boolean}
+  | {type:'spotify';label:string;url:string;autoPlay?:boolean}
   | {type:'trivia';prompt:string;choices:Choice[];correctChoiceId:string;maxAttempts:number;hints?:Hint[]|null}
   | {type:'poll';prompt:string;choices:Choice[]}
   | {type:'riddle';prompt:string;acceptedAnswers:string[];maxAttempts:number;hints?:Hint[]|null}
@@ -36,7 +36,7 @@ const snapshot = ref<Snapshot>(); const draft = ref<Content>(); const dirty = re
 const selected = ref(''); const day = ref(1); const newType = ref<BlockType>('message')
 const cloneRecipient = ref(''); const cloneDay = ref(1)
 const busy = ref(false); const error = ref(''); const feedback = ref('')
-const preview = ref<Day>(); const completed = ref<string[]>([]); const sent = ref<string[]>([])
+const preview = ref<Day>(); const completed = ref<string[]>([]); const sent = ref<string[]>([]); const startedVideos = ref<string[]>([])
 const progress = ref<ProgressSummary>(); const progressBusy = ref(false)
 const dragIndex = ref<number>()
 const previewBusy = ref(false); const previewError = ref('')
@@ -214,16 +214,17 @@ function add() {
   const base={id:id(),requires:null}
   let block:Block
   switch(newType.value){
-    case 'message':block={...base,type:'message',text:'',format:null};break
+    case 'message':block={...base,type:'message',text:'',format:'markdown'};break
     case 'reveal':block={...base,type:'reveal',text:''};break
     case 'image':block={...base,type:'image',photo:blankPhoto()};break
     case 'gallery':block={...base,type:'gallery',photos:[blankPhoto()]};break
-    case 'link':case 'video':case 'spotify':block={...base,type:newType.value,label:'',url:'https://'};break
+    case 'link':block={...base,type:'link',label:'',url:'https://'};break
+    case 'video':case 'spotify':block={...base,type:newType.value,label:'',url:'https://',autoPlay:false};break
     case 'trivia': {const choices=[blankChoice(),blankChoice()];block={...base,type:'trivia',prompt:'',choices,correctChoiceId:choices[0]!.id,maxAttempts:5,hints:[]};break}
     case 'poll':block={...base,type:'poll',prompt:'',choices:[blankChoice(),blankChoice()]};break
     case 'riddle':block={...base,type:'riddle',prompt:'',acceptedAnswers:[''],maxAttempts:5,hints:[]};break
     case 'gift':block={...base,type:'gift',brand:'',message:'',amount:'',giftRef:'gift-'+id()};break
-    case 'email':block={...base,type:'email',subject:'',text:'',format:null};break
+    case 'email':block={...base,type:'email',subject:'',text:'',format:'markdown'};break
   }
   blocks.value.push(block);mark()
 }
@@ -279,7 +280,7 @@ function fillEmpty() {
   }
   mark()
 }
-function prerequisites(i:number) { return blocks.value.slice(0,i).filter(b=>['trivia','poll','riddle','email'].includes(b.type)) }
+function prerequisites(i:number) { return blocks.value.slice(0,i).filter(b=>['trivia','poll','riddle','email','video'].includes(b.type)) }
 function giftCode(block:Extract<Block,{type:'gift'}>) { return draft.value?.gifts[block.giftRef]?.code??'' }
 function setGift(block:Extract<Block,{type:'gift'}>,event:Event) {
   if(!draft.value)return
@@ -303,7 +304,7 @@ async function showPreview() {
   }, 10000)
   try {
     const result = await request<Day>('/admin/season/preview', {
-      recipientId:selected.value, day:day.value, completed:completed.value, sentEmails:sent.value,
+      recipientId:selected.value, day:day.value, completed:completed.value, sentEmails:sent.value, startedVideos:startedVideos.value,
       definition:{blocks:blocks.value}
     }, 'POST', { signal:controller.signal, retryTransient:false })
     if (previewController === controller) preview.value = result
@@ -344,8 +345,8 @@ function beginDrag(event:DragEvent,index:number) { dragIndex.value=index; event.
 function beforeUnload(e:BeforeUnloadEvent){checkpoint();if(dirty.value){e.preventDefault();e.returnValue=''}}
 watch(()=>props.recipients,()=>{if(restored && !props.recipients.some(a=>a.id===selected.value))selected.value=props.recipients[0]?.id??'';if(!cloneRecipient.value)cloneRecipient.value=selected.value})
 watch(selected,()=>{progress.value=undefined})
-watch([selected,day],()=>{clearPreview();completed.value=[];sent.value=[];rememberLocation()})
-watch([completed,sent],clearPreview,{deep:true})
+watch([selected,day],()=>{clearPreview();completed.value=[];sent.value=[];startedVideos.value=[];rememberLocation()})
+watch([completed,sent,startedVideos],clearPreview,{deep:true})
 watch(()=>props.active,active=>{if(!active)checkpoint()})
 onMounted(()=>{
   void load(true)
@@ -369,7 +370,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
       <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load()">Reload draft</button></div>
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
       <p v-if="recoveryStatus" class="muted small" role="status">{{ recoveryStatus }}</p>
-      <div class="editor-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Download draft backup</button><label class="input-label small">Restore draft backup (.json)<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
+      <div class="editor-toolbar field-toolbar"><button class="secondary" :disabled="!draft" @click="exportDraft">Download draft backup</button><label class="input-label small">Restore draft backup (.json)<input type="file" accept=".json,application/json" @change="importDraft"/></label></div>
       <p class="muted small">Draft exports contain private gifts and content. Keep them out of public source control.</p>
     </div>
     <div v-if="draft" class="block">
@@ -381,18 +382,18 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
         <p class="muted small">Start with just a few days. Fill the remaining doors and publish again before they open.</p><div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" :disabled="busy" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Read-only':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
         <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door can no longer be edited because it is already available or has been opened in a practice calendar.</p>
         <fieldset class="editor-fieldset" :disabled="frozen || busy">
-          <div class="editor-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
+          <div class="editor-toolbar field-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
           <details class="clone-tools"><summary>Copy or repeat calendar content</summary><label class="input-label">From recipient<select v-model="cloneRecipient"><option v-for="a in recipients" :value="a.id">{{a.displayName}}</option></select></label><label class="input-label">From day<select v-model.number="cloneDay"><option v-for="n in allDays" :value="n">{{n}}</option></select></label><button class="secondary" type="button" @click="clone">Copy to this day</button><button class="secondary" type="button" @click="fillEmpty" :disabled="!blocks.length">Fill empty days from this day</button><button class="secondary" type="button" @click="cloneSeason" :disabled="cloneRecipient===selected">Copy all editable days</button><p class="muted small">Gift codes are never copied.</p></details>
           <p v-if="!blocks.length" class="muted">Add a message, photo or other item to start this door.</p>
           <article v-for="(block,i) in blocks" :key="block.id" class="editor-card" @dragover.prevent @drop.prevent="dragIndex!==undefined && move(dragIndex,i); dragIndex=undefined" @input="mark" @change="mark">
             <div class="editor-card-head"><strong><span v-if="!frozen" class="drag-handle" draggable="true" @dragstart="beginDrag($event,i)" @dragend="dragIndex=undefined" title="Drag to reorder">⠿ </span>{{i+1}} · {{types.find(t=>t.type===block.type)?.label}}</strong><div class="editor-toolbar"><button type="button" class="secondary" :disabled="i===0" @click="move(i,i-1)" :aria-label="'Move block '+(i+1)+' up'">↑</button><button type="button" class="secondary" :disabled="i===blocks.length-1" @click="move(i,i+1)" :aria-label="'Move block '+(i+1)+' down'">↓</button><button type="button" class="secondary" @click="duplicate(i)">Copy</button><button type="button" class="secondary" @click="remove(i)">Remove</button></div></div>
-            <label v-if="block.requires || prerequisites(i).length" class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}</option></select></label>
+            <label v-if="block.requires || prerequisites(i).length" class="input-label">Show after<select v-model="block.requires"><option :value="null">When the door opens</option><option v-if="block.requires&&!prerequisites(i).some(p=>p.id===block.requires)" :value="block.requires">Earlier item missing — choose another</option><option v-for="p in prerequisites(i)" :value="p.id">{{types.find(t=>t.type===p.type)?.label}} · {{blocks.indexOf(p)+1}}{{p.type==='video'?' starts playing':''}}</option></select></label>
             <RichTextEditor v-if="block.type==='message'" v-model:text="block.text" v-model:format="block.format" label="Message" @update:text="mark" @update:format="mark"/>
             <label v-else-if="block.type==='reveal'" class="input-label">Heading<input v-model="block.text"/></label>
             <PhotoEditor v-else-if="block.type==='image'" v-model="block.photo" @update:model-value="mark"/>
             <template v-else-if="block.type==='gallery'"><div v-for="(_,p) in block.photos" :key="p"><PhotoEditor v-model="block.photos[p]" @update:model-value="mark"/><button type="button" class="secondary" @click="block.photos.splice(p,1);mark()">Remove photo</button></div><button type="button" class="secondary" :disabled="block.photos.length>=10" @click="block.photos.push(blankPhoto());mark()">Add photo</button></template>
             <template v-else-if="block.type==='link'"><label class="input-label">Link label<input v-model="block.label"/></label><label class="input-label">Website address (https://)<input type="url" v-model="block.url"/></label></template>
-            <template v-else-if="block.type==='video'||block.type==='spotify'"><label class="input-label">{{block.type==='video'?'Video title':'Song title'}}<input v-model="block.label" maxlength="200"/></label><label class="input-label">{{block.type==='video'?'Video sharing or file link (HTTPS)':'Spotify song sharing link'}}<input type="url" v-model="block.url" maxlength="2000" inputmode="url" autocapitalize="none" spellcheck="false"/></label><p class="muted small">{{block.type==='video'?'Paste a YouTube or Vimeo share link, or an HTTPS link to an MP4, WebM or other supported video file. The video remains on its host.':'In Spotify, choose Share → Copy song link and paste it here.'}} External media loads only when the recipient chooses to play it.</p></template>
+            <template v-else-if="block.type==='video'||block.type==='spotify'"><label class="input-label">{{block.type==='video'?'Video title':'Song title'}}<input v-model="block.label" maxlength="200"/></label><label class="input-label">{{block.type==='video'?'Video sharing or file link (HTTPS)':'Spotify song sharing link'}}<input type="url" v-model="block.url" maxlength="2000" inputmode="url" autocapitalize="none" spellcheck="false"/></label><p class="muted small">{{block.type==='video'?'Paste a YouTube or Vimeo share link, or an HTTPS link to an MP4, WebM or other supported video file. The video remains on its host.':'In Spotify, choose Share → Copy song link and paste it here.'}}</p><label class="admin-check"><input type="checkbox" v-model="block.autoPlay"/> Automatically load and try to play</label><p class="muted small">If enabled, the external player loads when the item appears and attempts playback. Browsers may require the recipient to tap Play, particularly for sound. Leave this off to load only when requested.</p></template>
             <template v-else-if="block.type==='gift'"><label class="input-label">Gift name or store<input v-model="block.brand"/></label><label class="input-label">Amount or gift description<input v-model="block.amount"/></label><label class="input-label">Message<textarea v-model="block.message" rows="3"/></label><label class="input-label">Private code or claim link<input :value="giftCode(block)" @input="setGift(block,$event)" autocomplete="off"/></label></template>
             <template v-else-if="block.type==='email'"><label class="input-label">Email subject<input v-model="block.subject" maxlength="200"/></label><RichTextEditor v-model:text="block.text" v-model:format="block.format" label="Email message" @update:text="mark" @update:format="mark"/></template>
             <template v-else>
@@ -407,12 +408,13 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
             </template>
           </article>
         </fieldset>
-        <div class="preview-tools"><h2>Preview for recipient</h2><p class="muted small">See what this door looks like. Check the questions and emails below to pretend they are completed or sent; this does not change anyone’s progress or send real email. Preview uses your current edits without saving or publishing them.</p>
+        <div class="preview-tools"><h2>Preview for recipient</h2><p class="muted small">See what this door looks like. Check the questions, videos and emails below to pretend they are completed, started or sent; this does not change anyone’s progress or send real email. Players do not autoplay in this preview. Preview uses your current edits without saving or publishing them.</p>
           <label class="admin-check" v-for="(block,i) in blocks.filter(b=>['trivia','poll','riddle'].includes(b.type))" :key="block.id"><input type="checkbox" :value="block.id" v-model="completed"/> Pretend {{types.find(t=>t.type===block.type)?.label.toLowerCase()}} {{i+1}} is completed</label>
           <label class="admin-check" v-for="(block,i) in blocks.filter(b=>b.type==='email')" :key="block.id"><input type="checkbox" :value="block.id" v-model="sent"/> Pretend email {{i+1}} was sent</label>
+          <label class="admin-check" v-for="block in blocks.filter(b=>b.type==='video')" :key="block.id"><input type="checkbox" :value="block.id" v-model="startedVideos"/> Pretend video {{blocks.indexOf(block)+1}} has started playing</label>
           <div class="editor-toolbar"><button class="primary" :disabled="previewBusy || busy || !blocks.length" @click="showPreview">{{ previewBusy ? 'Preparing preview…' : 'Preview this door' }}</button><button v-if="previewBusy" class="secondary" @click="clearPreview">Cancel preview</button></div>
           <p v-if="previewError" class="editor-error" role="alert">{{ previewError }}</p>
-          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><EmbeddedMedia v-else-if="b.type==='video'||b.type==='spotify'" :type="b.type" :label="b.label" :url="b.url" :provider="b.provider" :embed-url="b.embedUrl"/><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
+          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><EmbeddedMedia v-else-if="b.type==='video'||b.type==='spotify'" :type="b.type" :label="b.label" :url="b.url" :provider="b.provider" :embed-url="b.embedUrl" :auto-play="false"/><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
         </div>
       </template>
     </div>

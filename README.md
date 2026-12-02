@@ -183,7 +183,7 @@ Open **Calendar studio**, select a recipient, and click **Create 24-day calendar
 2. Trivia question: “What did we build that day?”
 3. Photo: upload the memory. On the photo, set **Show after** to the trivia question.
 
-Items appear in the displayed order. **Show after** appears only when you have an earlier challenge or email to choose from (or an existing dependency needs fixing). **When the door opens** means a normal visible item; selecting an earlier challenge or email means the item stays hidden until that challenge is completed or that email is sent. Multiple items can depend on the same challenge. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
+Items appear in the displayed order. **Show after** appears only when you have an earlier challenge, video or email to choose from (or an existing dependency needs fixing). **When the door opens** means a normal visible item; selecting an earlier challenge, video or email means the item stays hidden until that challenge is completed, the video starts playing, or the email is sent. Multiple items can depend on the same earlier item. For messages and email bodies, the formatted text editor has Write and Preview tabs and a formatting toolbar. Videos and Spotify tracks can optionally load and attempt to play automatically; playback still depends on the recipient’s browser and the external provider. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
 
 ![The calendar studio with fictional content](frontend/public/guide-assets/admin-studio.webp)
 
@@ -192,7 +192,7 @@ See [all twelve content types, settings and examples](https://daydropcal.com/con
 ### 4. Preview, save, and publish
 
 - **Save draft** stores your edited doors and gift assignments privately without uploading the whole calendar again. Recipients still see the last published version.
-- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
+- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed”, “Pretend video … has started playing”, or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
 - **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
 
 ![Preview a fictional door, including the photo unlocked after trivia](frontend/public/guide-assets/admin-preview.webp)
@@ -219,7 +219,7 @@ Download a draft backup from Calendar studio for a private JSON export. This inc
 
 ## Content types and ideas
 
-Each door can contain up to 40 items in any order. Combine them to tell a story. Use **Show after** to hide items behind an earlier trivia question, poll, riddle or email surprise. The following screenshots come from the fictional public demo; none are real family content.
+Each door can contain up to 40 items in any order. Combine them to tell a story. Use **Show after** to hide items behind an earlier trivia question, poll, riddle, video or email surprise. The following screenshots come from the fictional public demo; none are real family content.
 
 ### Message
 
@@ -247,13 +247,13 @@ Give a link a friendly label and an HTTPS website address. Use it to share a pla
 
 ### Video
 
-Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
+Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. Turn on **Automatically load and try to play** if you want the player to appear and attempt playback as soon as the video is revealed. Browsers may block automatic playback with sound, so recipients can always tap Play. Add another item after the video and select it in **Show after** to reveal that item when playback starts. If an external player prevents playback detection, the recipient can confirm that they played it. This is a storytelling interaction, not proof the video was watched. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
 
 ![A fictional video surprise with a load-player button](frontend/public/guide-assets/type-video.webp)
 
 ### Spotify track
 
-Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify's player or open the song in Spotify. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
+Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify’s player or open the song in Spotify. **Automatically load and try to play** attempts to start a song when the item appears; Spotify or the browser may require a tap. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
 
 ![A fictional Spotify song surprise](frontend/public/guide-assets/type-spotify.webp)
 

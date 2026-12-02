@@ -4,6 +4,7 @@ namespace DayDropCal.Api.Private;
 
 public sealed record EmailPreference(bool AutomaticEmail);
 public sealed record ReminderPreference(bool Email, bool Push);
+public sealed record RichTextPreviewRequest(string Text);
 
 public static class PrivateEndpoints
 {
@@ -92,6 +93,8 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => Results.Ok(await calendars.Open(d, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/challenges/{id}/attempts", (int year, int day, string id, AttemptRequest request, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
+        recipient.MapPost("/years/{year:int}/days/{day:int}/videos/{id}/started", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
+            WithDay(year, day, c, async d => Results.Ok(await calendars.VideoStarted(d, id, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/emails/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.SendEmail(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext c) =>
@@ -131,6 +134,10 @@ public static class PrivateEndpoints
                 ? Results.Ok(new DraftMetadata(result.Revision, result.PublishedRevision, result.FrozenDays))
                 : Results.Ok(result);
         });
+        admin.MapPost("/format-preview", (RichTextPreviewRequest input) =>
+            input.Text is { Length: <= 8000 }
+                ? Results.Ok(new { html = RichText.Render(input.Text, "markdown") })
+                : Results.Problem("Text must be 8000 characters or fewer.", statusCode: 400));
         admin.MapPost("/season/preview", async (PreviewRequest input, HttpContext c) =>
             await content.Preview(input, c.RequestAborted) is { } preview ? Results.Ok(preview) : Results.NotFound());
         admin.MapPost("/media", (Func<HttpContext, Task<IResult>>)(async c =>

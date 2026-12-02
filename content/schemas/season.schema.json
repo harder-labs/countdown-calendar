@@ -543,6 +543,10 @@
           "$ref": "#/$defs/text",
           "maxLength": 200,
           "type": "string"
+        },
+        "autoPlay": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -575,6 +579,10 @@
           "$ref": "#/$defs/text",
           "maxLength": 200,
           "type": "string"
+        },
+        "autoPlay": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

@@ -46,6 +46,12 @@ public static class DemoEndpoints
             SimulateEmailDispatch(definition, progress);
             return Results.Ok(new { result.Outcome, result.AttemptsRemaining, day = Project(day, definition, progress) });
         }));
+        app.MapPost("/api/years/{year:int}/days/{day:int}/videos/{id}/started", (int year, int day, string id, EmptyRequest? _, HttpContext ctx) => WithDay(year, day, ctx, (definition, progress) =>
+        {
+            DayRules.MarkVideoStarted(definition, progress, id);
+            SimulateEmailDispatch(definition, progress);
+            return Results.Ok(Project(day, definition, progress));
+        }));
         // Fictional images use the same visible-block projection and date/answer gates as private media.
         app.MapGet("/api/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext ctx) =>
             WithDay(year, day, ctx, (definition, progress) =>

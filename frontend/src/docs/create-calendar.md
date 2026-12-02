@@ -29,7 +29,7 @@ Open **Calendar studio**, select a recipient, and click **Create 24-day calendar
 2. Trivia question: “What did we build that day?”
 3. Photo: upload the memory. On the photo, set **Show after** to the trivia question.
 
-Items appear in the displayed order. **Show after** appears only when you have an earlier challenge or email to choose from (or an existing dependency needs fixing). **When the door opens** means a normal visible item; selecting an earlier challenge or email means the item stays hidden until that challenge is completed or that email is sent. Multiple items can depend on the same challenge. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
+Items appear in the displayed order. **Show after** appears only when you have an earlier challenge, video or email to choose from (or an existing dependency needs fixing). **When the door opens** means a normal visible item; selecting an earlier challenge, video or email means the item stays hidden until that challenge is completed, the video starts playing, or the email is sent. Multiple items can depend on the same earlier item. For messages and email bodies, the formatted text editor has Write and Preview tabs and a formatting toolbar. Videos and Spotify tracks can optionally load and attempt to play automatically; playback still depends on the recipient’s browser and the external provider. Move items with the arrows or drag handle. Use **Copy or repeat calendar content** to reuse a day or editable days from another recipient. Private gift codes are never copied.
 
 ![The calendar studio with fictional content](/guide-assets/admin-studio.webp)
 
@@ -38,7 +38,7 @@ See [all twelve content types, settings and examples](/content-types).
 ## 4. Preview, save, and publish
 
 - **Save draft** stores your edited doors and gift assignments privately without uploading the whole calendar again. Recipients still see the last published version.
-- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed” or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
+- **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed”, “Pretend video … has started playing”, or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
 - **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
 
 ![Preview a fictional door, including the photo unlocked after trivia](/guide-assets/admin-preview.webp)

@@ -106,6 +106,7 @@ app.Use(async (context, next) =>
             if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
             {
                 if (photo) limit.MaxRequestBodySize = PrivateMedia.MaxUploadBytes;
+                else if (!isDemo && HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/api/admin/format-preview") limit.MaxRequestBodySize = 64 * 1024;
                 else if (!isDemo && ((HttpMethods.IsPut(context.Request.Method) || HttpMethods.IsPatch(context.Request.Method)) && context.Request.Path == "/api/admin/season/draft"
                     || HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/api/admin/season/preview")) limit.MaxRequestBodySize = 4_000_000;
             }

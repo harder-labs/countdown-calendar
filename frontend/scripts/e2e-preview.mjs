@@ -31,7 +31,7 @@ async function api(context, origin, endpoint, { method = 'GET', data, expected =
 const post = (context, origin, endpoint, data, expected = 200) => api(context, origin, endpoint, { method: 'POST', data, expected })
 function normalize(value) {
   if (Array.isArray(value)) return value.map(normalize)
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null).map(([k, v]) => [k, normalize(v)]))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k, v]) => v !== null && !(k==='autoPlay' && v===false)).map(([k, v]) => [k, normalize(v)]))
   return value
 }
 function track(page) {
@@ -78,7 +78,7 @@ async function checkPhotos(page, blockId, count) {
 async function testDemo() {
   if (!demo) return
   const context = await browser.newContext()
-  await context.route('https://www.youtube-nocookie.com/embed/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fictional video player</title>'}))
+  await context.route('https://www.youtube-nocookie.com/embed/**',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><title>Fictional video player</title><button id="play">Play fictional video</button><script>document.getElementById('play').onclick=()=>parent.postMessage(JSON.stringify({event:'onStateChange',info:1}),${JSON.stringify(demo)})</script>`}))
   await context.route('https://open.spotify.com/embed/track/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fictional song player</title>'}))
   const page = await context.newPage()
   track(page)
@@ -105,7 +105,7 @@ async function testDemo() {
   // Content must be readable even when scripts are disabled.
   const crawler = await browser.newContext({ javaScriptEnabled: false })
   const raw = await crawler.newPage()
-  for (const [path, heading] of [['/', 'A little joy. Every day.'], ['/setup', 'Set up your own DayDropCal instance'], ['/create-calendar', 'Create your first calendar'], ['/content-types', 'Content types and ideas']]) {
+  for (const [path, heading] of [['/', 'A little joy. Every day.'], ['/setup', 'Set up your own DayDropCal instance'], ['/ai-setup', 'AI-assisted DayDropCal setup'], ['/create-calendar', 'Create your first calendar'], ['/content-types', 'Content types and ideas']]) {
     await raw.goto(url(demo, path))
     await raw.getByRole('heading', { name: heading, exact: true }).waitFor()
     assert.ok(await raw.locator('meta[property="og:description"]').getAttribute('content'))
@@ -128,7 +128,7 @@ async function testDemo() {
     assert.ok((await animation.locator('img').getAttribute('src')).endsWith('.gif'))
     await animation.getByRole('button', { name: 'Stop animation' }).click()
   }
-  for (const [path, heading] of [['setup', 'Set up your own DayDropCal instance'], ['create-calendar', 'Create your first calendar'], ['content-types', 'Content types and ideas']]) {
+  for (const [path, heading] of [['setup', 'Set up your own DayDropCal instance'], ['ai-setup', 'AI-assisted DayDropCal setup'], ['create-calendar', 'Create your first calendar'], ['content-types', 'Content types and ideas']]) {
     await page.goto(url(demo, '/' + path))
     await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
     await page.getByRole('heading', { name: heading, exact: true }).waitFor()
@@ -176,6 +176,12 @@ async function testDemo() {
       await video.getByRole('button',{name:'Load video player'}).click()
       await video.locator('video[controls]').waitFor()
       assert.ok((await video.locator('video').getAttribute('src')).endsWith('flower.mp4'))
+      assert.equal(await page.locator('#block-flower-reveal').count(),0,'Loading a video must not unlock the next item')
+      if (browserType === chromium) {
+        await video.locator('video').evaluate(media=>media.play())
+        await page.locator('#block-flower-reveal').waitFor()
+        assert.equal(await video.locator('video').count(),1)
+      }
       await video.getByRole('button',{name:'Close player'}).click()
       assert.equal(await video.locator('video').count(),0)
     }
@@ -234,7 +240,14 @@ async function testDemo() {
       assert.equal(await video.locator('iframe').count(),0)
       await video.getByRole('button',{name:'Load video player'}).click()
       await video.locator('iframe').waitFor()
-      assert.equal(await video.locator('iframe').getAttribute('src'),'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE')
+      const embed=new URL(await video.locator('iframe').getAttribute('src'))
+      assert.equal(embed.origin+embed.pathname,'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE')
+      assert.equal(embed.searchParams.get('enablejsapi'),'1')
+      assert.equal(embed.searchParams.get('origin'),demo)
+      assert.equal(await page.locator('#block-youtube-reveal').count(),0)
+      await video.frameLocator('iframe').getByRole('button',{name:'Play fictional video'}).click()
+      await page.locator('#block-youtube-reveal').waitFor()
+      assert.equal(await video.locator('iframe').getAttribute('src'),embed.href,'Unlocking must not reload the playing video')
       await video.getByRole('button',{name:'Close player'}).click()
     } else if (day === 11) {
       assert.equal(await page.locator('#block-hidden-gift-location').count(),0)
@@ -670,11 +683,32 @@ async function testStudio(admin, page, approvedRevision) {
     await page.getByRole('button',{name:'Add item',exact:true}).click()
     return cards.last()
   }
+  const desktop=page.viewportSize()
+  await page.setViewportSize({width:740,height:850})
+  for (const [button,input] of [
+    [page.getByRole('button',{name:'Download draft backup'}),page.getByLabel('Restore draft backup (.json)')],
+    [page.getByRole('button',{name:'Add item'}),page.getByLabel('Content type')]
+  ]) {
+    const a=await button.boundingBox(), b=await input.boundingBox()
+    assert.ok(Math.abs((a.y+a.height)-(b.y+b.height))<2,'Toolbar controls should align along their bottom edge')
+  }
+  await page.setViewportSize(desktop)
   const note=await add('message')
   assert.equal(await note.getByLabel('Show after').count(),0)
   await note.getByLabel('Message',{exact:true}).fill('Studio-authored fictional message')
-  await note.getByLabel('Formatting').selectOption('markdown')
-  await note.getByLabel('Message',{exact:true}).fill('**Studio-authored fictional message**')
+  await note.getByLabel('Text style').selectOption('markdown')
+  const text=note.getByLabel('Message',{exact:true})
+  await text.fill('Studio-authored fictional message')
+  await text.evaluate(el=>el.setSelectionRange(0,el.value.length))
+  await note.getByRole('button',{name:'Bold',exact:true}).click()
+  assert.equal(await text.inputValue(),'**Studio-authored fictional message**')
+  const previewRequest=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/admin/format-preview')
+  await note.getByRole('button',{name:'Preview',exact:true}).click()
+  assert.deepEqual((await previewRequest).postDataJSON(),{text:'**Studio-authored fictional message**'})
+  await note.locator('.rich-editor-preview strong').waitFor()
+  assert.equal(await note.locator('.rich-editor-preview strong').textContent(),'Studio-authored fictional message')
+  await note.getByRole('button',{name:'Write',exact:true}).click()
+  assert.equal(await text.inputValue(),'**Studio-authored fictional message**')
   // Copy the first complete block to empty doors; subsequently edit the first door only.
   await page.getByText('Copy or repeat calendar content',{exact:true}).click()
   page.once('dialog',dialog=>dialog.accept())
@@ -691,6 +725,18 @@ async function testStudio(admin, page, approvedRevision) {
   const reveal=await add('reveal')
   await reveal.getByLabel('Heading').fill('Studio gated reveal')
   await reveal.getByLabel('Show after').selectOption({label:'Email surprise · 3'})
+  const video=await add('video')
+  await video.getByLabel('Video title').fill('Studio video')
+  await video.getByLabel('Video sharing or file link (HTTPS)').fill('https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4')
+  await video.getByLabel('Automatically load and try to play').check()
+  const afterVideo=await add('reveal')
+  await afterVideo.getByLabel('Heading').fill('Studio video-triggered reveal')
+  await afterVideo.getByLabel('Show after').selectOption({label:'Video · 5 starts playing'})
+  const song=await add('spotify')
+  await song.getByLabel('Song title').fill('Studio song')
+  await song.getByLabel('Spotify song sharing link').fill('https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ')
+  await song.getByLabel('Show after').selectOption({label:'Video · 5 starts playing'})
+  await song.getByLabel('Automatically load and try to play').check()
   const photo=await add('image')
   await photo.getByLabel('Show after').selectOption({label:'Email surprise · 3'})
   const data=await page.evaluate(()=>{
@@ -722,10 +768,14 @@ async function testStudio(admin, page, approvedRevision) {
   await page.getByRole('button',{name:'Preview this door'}).click()
   const previewPaper=page.locator('.preview-paper')
   await previewPaper.getByText('Studio riddle').waitFor()
+  assert.equal(await previewPaper.getByText('Studio video-triggered reveal').count(),0)
+  assert.equal(await previewPaper.locator('video').count(),0,'Admin preview must not autoplay external media')
   assert.equal(await previewPaper.getByText('Studio gated reveal').count(),0)
   await page.getByLabel('Pretend riddle 1 is completed').check()
   await page.getByLabel('Pretend email 1 was sent').check()
+  await page.getByLabel('Pretend video 5 has started playing').check()
   await page.getByRole('button',{name:'Preview this door'}).click()
+  await previewPaper.getByText('Studio video-triggered reveal').waitFor()
   await previewPaper.getByText('Studio gated reveal').waitFor()
   await previewPaper.getByRole('img',{name:'Studio fictional photo'}).evaluate(img=>img.decode())
   assert.equal((await api(admin,preview,'/api/admin/season/draft')).revision, revisionBeforePreview)
@@ -739,8 +789,20 @@ async function testStudio(admin, page, approvedRevision) {
   assert.equal(Object.hasOwn(saveRequests[0].data,'content'),false)
   const session=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
   assert.equal(await session.page.locator('.door.locked').count(),23)
+  await session.context.route('https://open.spotify.com/embed/track/**',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><title>Fictional Spotify player</title><script>addEventListener('message',e=>{if(e.data.command==='play')document.body.dataset.playRequested='true'});addEventListener('load',()=>parent.postMessage({type:'ready'},${JSON.stringify(preview)}));</script><body>Fictional song</body>`}))
   await session.page.getByRole('link',{name:'December 1, available'}).click()
   await session.page.getByText('Studio-authored fictional message',{exact:true}).waitFor()
+  const native=session.page.locator('video[autoplay]')
+  await native.waitFor()
+  if(!await session.page.getByText('Studio video-triggered reveal',{exact:true}).isVisible()) {
+    // Browser policy may require an explicit play action.
+    await native.evaluate(el=>el.play())
+    await session.page.getByText('Studio video-triggered reveal',{exact:true}).waitFor()
+  }
+  const songFrame=session.page.locator('iframe.spotify-frame')
+  await songFrame.waitFor()
+  assert.equal(new URL(await songFrame.getAttribute('src')).searchParams.get('autoplay'),'1')
+  await session.page.frameLocator('iframe.spotify-frame').locator('body[data-play-requested="true"]').waitFor()
   assert.equal(await session.page.getByText('Studio gated reveal',{exact:true}).count(),0)
   await session.page.getByRole('textbox',{name:'Your answer'}).fill('Snowflkae!')
   await session.page.getByRole('button',{name:'Submit answer'}).click()

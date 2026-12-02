@@ -75,4 +75,41 @@ public sealed class EmbeddedMediaTests
         Assert.Equal("Spotify", blocks[2].Provider);
         Assert.Throws<InvalidDataException>(() => SeasonValidator.ValidateDay(new DayDefinition([new VideoDefinition("bad", null, "Sample", "https://example.test/webpage")])));
     }
+
+    [Fact]
+    public void AVisibleStartedVideoUnlocksFollowingItemsAndPersistsIdempotently()
+    {
+        var day = new DayDefinition([
+            new PollDefinition("poll", null, "Choose a treat", [new("a","Tea"),new("b","Cocoa")]),
+            new VideoDefinition("video", "poll", "A movie", "https://example.test/clip.mp4", true),
+            new EmailDefinition("mail", "video", "A surprise", "Hello"),
+            new RevealDefinition("reward", "mail", "Another surprise"),
+            new SpotifyDefinition("song", "video", "A song", "https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ", true)
+        ]);
+        SeasonValidator.ValidateDay(day);
+        var progress = new DayProgress();
+        Assert.Throws<CalendarRuleException>(() => DayRules.MarkVideoStarted(day, progress, "video"));
+        progress.FirstOpenedAt = DateTimeOffset.UtcNow;
+        Assert.Throws<CalendarRuleException>(() => DayRules.MarkVideoStarted(day, progress, "video"));
+        DayRules.Attempt(day, progress, "poll", new(Guid.NewGuid(), "a", null));
+        var before = DayRules.Project(day, progress, _=>null);
+        Assert.Equal(2, before.Count);
+        Assert.True(before[1].AutoPlay);
+        Assert.True(before[1].HasReward);
+        Assert.False(before[1].Completed);
+        Assert.True(DayRules.MarkVideoStarted(day, progress, "video"));
+        Assert.False(DayRules.MarkVideoStarted(day, progress, "video"));
+        Assert.Throws<CalendarRuleException>(() => DayRules.MarkVideoStarted(day, progress, "song"));
+        Assert.Single(DayRules.EligibleEmails(day, progress));
+        DayRules.MarkEmailSent(day, progress, "mail");
+        var after = DayRules.Project(day, progress, _=>null);
+        Assert.Equal(5, after.Count);
+        Assert.True(after[1].Completed);
+        Assert.True(after[4].AutoPlay);
+        Assert.Single(progress.StartedVideoBlocks);
+        Assert.Throws<InvalidDataException>(() => SeasonValidator.ValidateDay(new DayDefinition([
+            new SpotifyDefinition("song", null, "Song", "https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ"),
+            new RevealDefinition("reward", "song", "Surprise")
+        ])));
+    }
 }

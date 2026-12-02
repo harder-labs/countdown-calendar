@@ -11,7 +11,7 @@ public sealed record DraftMetadata(string? Revision, string? PublishedRevision, 
 public sealed record DraftDayChange(string RecipientId, int Day, DayDefinition Definition);
 public sealed record PatchDraftRequest(string? Revision, IReadOnlyList<string> AddedRecipients, IReadOnlyList<DraftDayChange> Days, Dictionary<string, GiftAssignment?> Gifts);
 public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
-public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null);
+public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null, string[]? StartedVideos = null);
 
 public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time)
 {
@@ -140,6 +140,8 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             if (!DayRules.IsVisible(block, progress)) continue;
             if ((input.Completed ?? []).Contains(block.Id) && block is ChallengeDefinition or PollDefinition)
                 progress.Challenges[block.Id] = new() { Completed = true };
+            if ((input.StartedVideos ?? []).Contains(block.Id) && block is VideoDefinition)
+                DayRules.MarkVideoStarted(day, progress, block.Id);
             if ((input.SentEmails ?? []).Contains(block.Id) && block is EmailDefinition)
                 DayRules.MarkEmailSent(day, progress, block.Id);
         }
