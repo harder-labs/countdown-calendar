@@ -884,8 +884,32 @@ async function testPollResults(admin,page) {
   const practice=page.getByLabel('Include practice calendars')
   await practice.check()
   await refresh.waitFor()
-  const all=await api(admin,preview,'/api/admin/poll-results?includePractice=true')
+  let all=await api(admin,preview,'/api/admin/poll-results?includePractice=true')
   assert.ok(all.some(p=>p.isPractice),'Expected fictional practice polls from the browser matrix')
+  if(!all.some(p=>p.responses.some(r=>r.choiceIndex!=null))) {
+    // The practice matrix may have been reset. Cast a real vote on the
+    // runner's existing fictional QA calendar rather than mocking results.
+    const account=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-auto@example.test'&&a.isTest&&a.active)
+    assert.ok(account,'Expected the published QA AUTO practice calendar')
+    const snapshot=await api(admin,preview,'/api/admin/season/draft')
+    const calendar=snapshot.content.season.calendars.find(c=>c.recipientId===account.id)
+    const entry=Object.entries(calendar.days).find(([,d])=>d.blocks.some(b=>b.type==='poll'&&!b.requires))
+    assert.ok(entry,'Expected an ungated fictional poll')
+    const [day,definition]=entry
+    const block=definition.blocks.find(b=>b.type==='poll'&&!b.requires)
+    await post(admin,preview,`/api/admin/recipients/${account.id}/test-clock`,{testNow:day+'T18:00:00Z'})
+    const session=await loginRecipient(admin,{...account,label:'AUTO',auto:true})
+    try {
+      await session.page.goto(url(preview,`/years/2026/days/${Number(day.slice(-2))}`))
+      const poll=session.page.locator('#block-'+block.id)
+      await poll.getByRole('radio',{name:block.choices[0].label,exact:true}).check()
+      await poll.getByRole('button',{name:'Submit answer'}).click()
+      await poll.getByText('Your choice is saved!',{exact:false}).waitFor()
+    }finally{await session.context.close()}
+    await refresh.click()
+    await refresh.waitFor()
+    all=await api(admin,preview,'/api/admin/poll-results?includePractice=true')
+  }
   assert.ok(all.some(p=>p.responses.some(r=>r.choiceIndex!=null)),'Expected at least one saved fictional vote')
   const cards=page.locator('.poll-result')
   assert.equal(await cards.count(),all.length)
