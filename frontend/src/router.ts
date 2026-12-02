@@ -10,7 +10,7 @@ export function createSiteRouter(history: RouterHistory, publicSite: boolean) {
   const router=createRouter({ history, routes: [
     { path: '/', component: publicSite ? BrochureView : CalendarView },
     { path: '/demo', component: CalendarView },
-    ...(['setup', 'create-calendar', 'content-types'] as const).map(guide => ({ path: '/' + guide, component: () => import('./views/GuideView.vue'), props: { guide } })),
+    ...(['setup', 'ai-setup', 'create-calendar', 'content-types'] as const).map(guide => ({ path: '/' + guide, component: () => import('./views/GuideView.vue'), props: { guide } })),
     { path: '/years/:year', component: CalendarView },
     { path: '/years/:year/days/:day', component: DayView },
     { path: '/settings', component: SettingsView },

@@ -62,8 +62,12 @@ jobs:
               raise RuntimeError('Azurite did not start')
           PY
           COUNTDOWN_BLOB_TEST_CONNECTION=UseDevelopmentStorage=true dotnet test --project backend/DayDropCal.Tests/DayDropCal.Tests.csproj -c Release --no-build
-      - name: Compile demo infrastructure
-        run: az bicep build --file infra/demo.bicep --stdout > /dev/null
+      - name: Validate Azure setup
+        run: |
+          bash -n scripts/setup-azure.sh scripts/configure-domain.sh
+          python3 scripts/test-setup-azure.py
+          az bicep build --file infra/demo.bicep --stdout > /dev/null
+          az bicep build --file infra/private.bicep --stdout > /dev/null
       - name: Build and smoke test the container
         run: |
           docker build -t daydropcal:ci .

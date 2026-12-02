@@ -70,7 +70,8 @@ class PublicMetadata(HTMLParser):
 titles = set()
 for path, headings in {
     '/': ('A little joy.', 'Make it personal', 'Make every door your own.'),
-    '/setup': ('Set up your own DayDropCal instance', 'Configure sending email', 'Create private storage'),
+    '/setup': ('Set up your own DayDropCal instance', 'Configure sending email', 'Run the guided Azure installer'),
+    '/ai-setup': ('AI-assisted DayDropCal setup', 'Instructions for the assistant', 'Verify and hand over'),
     '/create-calendar': ('Create your first calendar', 'Add a recipient', 'Preview, save, and publish'),
     '/content-types': ('Content types and ideas', 'Photo slideshow', '<h2>Video</h2>', 'Spotify track', 'Trivia question', 'Gift card or code', 'Email surprise'),
 }.items():

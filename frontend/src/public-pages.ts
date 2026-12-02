@@ -8,7 +8,11 @@ export const publicPages = {
   },
   '/setup': {
     title: 'Set Up a DayDropCal Instance — Self-Hosting Guide',
-    description: 'Step-by-step instructions to self-host DayDropCal with Docker, Azure Container Apps, private storage, a custom domain and passwordless email sign-in.'
+    description: 'Install a private DayDropCal instance with a guided Azure Cloud Shell installer, secure storage and passwordless email sign-in. No local Docker needed.'
+  },
+  '/ai-setup': {
+    title: 'AI-Assisted Installation — DayDropCal',
+    description: 'A portable checklist for AI assistants to guide a user through secure, guided DayDropCal installation on Azure.'
   },
   '/create-calendar': {
     title: 'Create a Calendar — DayDropCal Organizer Guide',

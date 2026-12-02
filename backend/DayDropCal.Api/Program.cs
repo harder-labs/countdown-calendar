@@ -173,7 +173,7 @@ if (isDemo)
     // Static HTML is produced once by Vite/Vue during the build. No database,
     // JavaScript execution, or server-side rendering is needed per request.
     var publicDirectory = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "public-pages");
-    foreach (var (route, file) in new[] { ("/", "home.html"), ("/setup", "setup.html"),
+    foreach (var (route, file) in new[] { ("/", "home.html"), ("/setup", "setup.html"), ("/ai-setup", "ai-setup.html"),
         ("/create-calendar", "create-calendar.html"), ("/content-types", "content-types.html") })
     {
         var filePath = Path.Combine(publicDirectory, file);

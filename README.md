@@ -20,177 +20,120 @@ Visit [daydropcal.com](https://daydropcal.com) for the project introduction or [
 
 ## Set up your own DayDropCal instance
 
-DayDropCal is self-hosted open-source software. The hosted demo is free to explore, but your family calendar should run in a separate private instance with its own hostname, storage and email credentials. The following walkthrough uses Azure Container Apps and Resend.
+Create a private calendar for your family using your own Azure account. You do not need to install Docker, write code, or run dozens of terminal commands. A guided installer does the infrastructure work for you.
 
-### 1. Try it on your computer
+### Before you start
 
-Install Docker, Git, then run:
+- An [Azure subscription](https://azure.microsoft.com/free/) with permission to create resources and assign roles (for example, Owner). Azure charges for hosting and storage; DayDropCal itself is free.
+- The email address you'll use to sign in as the calendar administrator.
+- A [Resend](https://resend.com/) account and a domain you control for sending email. A custom website address is optional.
 
-```sh
-git clone https://github.com/harder-labs/daydropcal.git
-cd daydropcal
-docker compose up --build
-```
+### 1. Configure sending email
 
-Open [localhost:8080](http://localhost:8080) for the website or [localhost:8080/demo](http://localhost:8080/demo) for the demo. No Azure account or email key is needed. Stop with `docker compose down`.
+In the Resend dashboard:
 
-To experiment with private authoring locally instead:
+1. Under **Domains**, add a sending domain, such as `notify.example.com`.
+2. Copy the DNS records Resend shows into your DNS provider's dashboard, then click Verify in Resend. Wait until the domain is verified.
+3. Under **API Keys**, create a key with **Sending access** for your verified domain. Keep it private. The installer will ask you for it without displaying it.
+4. Choose a From address (for example, `calendar@notify.example.com`) and a sender display name (for example, Family Countdown). You do not need to set up incoming mail.
 
-```sh
-docker compose -f compose.private-test.yaml up --build
-```
+[Resend domain instructions](https://resend.com/docs/dashboard/domains/introduction)
 
-Open [localhost:8082/admin/login](http://localhost:8082/admin/login), request a sign-in link for `admin@example.test`, then inspect the captured fictional email:
+### 2. Run the guided Azure installer
 
-```sh
-docker compose -f compose.private-test.yaml exec private-test ls /tmp/daydropcal-test-mail
-docker compose -f compose.private-test.yaml exec private-test cat /tmp/daydropcal-test-mail/FILE.json
-```
+Open [Azure Cloud Shell](https://shell.azure.com/) in your browser, select **Bash**, and sign in. Choose an ephemeral session if Azure offers one. The required Azure tools are already installed.
 
-Replace FILE.json with the newest message filename. Open its sign-in link. This mode must stay on your own computer; it intentionally captures email rather than sending it.
-
-### 2. Prepare a private deployment
-
-You need an Azure subscription with permission to create resources and assign roles, Docker, Azure CLI, a domain you control (optional), and a Resend account. All examples below are for Bash, from the repository directory. Choose your actual year, domain and administrator email before running them. Keep these parameters and credentials outside the public repository.
+Paste this one command:
 
 ```sh
-az login
-az extension add --name containerapp --upgrade
-
-LOCATION=eastus
-SUFFIX=$(openssl rand -hex 4)
-RG=daydropcal-$SUFFIX
-APP=daydropcal-$SUFFIX
-ENVIRONMENT=daydropcal-env-$SUFFIX
-ACR=ddc${SUFFIX}acr
-STORAGE=ddc${SUFFIX}storage
-HOST=calendar.example.com
-ORIGIN=https://$HOST
-ADMIN_EMAIL=admin@example.com
-SENDER='DayDropCal <calendar@notify.example.com>'
-YEAR=2026
-
-az group create -n "$RG" -l "$LOCATION"
+git clone https://github.com/harder-labs/daydropcal.git && cd daydropcal && bash scripts/setup-azure.sh
 ```
 
-The generated storage and registry names must be globally unique. This setup is billable. Use a small Consumption environment and a single warm replica for the private instance, so that reminders work even when nobody is browsing. Set a budget alert in Azure. A separate public demo can use scale-to-zero if cold starts and disposable progress are acceptable.
+Answer the prompts for your subscription, region, calendar year, administrator email and verified sender. Review the resources and confirm creation, then enter your sending-only Resend key at the hidden prompt. The installer creates a separate Azure resource group, private storage, managed identity, and a secure Container App. It uses a versioned prebuilt image when publicly available, or builds the application in Azure if necessary (the latter adds a Basic Container Registry and its costs). There is no local Docker installation.
 
-### 3. Build and store the application image
+Allow several minutes for Azure to provision the resources. A single small warm replica keeps the private calendar and its reminder service running. Use the [Azure pricing calculator](https://azure.microsoft.com/pricing/calculator/) and set a budget alert in Cost Management. The installer does not create or send any recipient emails.
+
+If the installation stops, inspect the new resource group in the Azure portal before retrying. The installer will never delete or modify an existing instance.
+
+### 3. Sign in and create your calendar
+
+When setup finishes, it prints your private calendar URL and administrator sign-in URL. Open the admin link, enter your administrator email, and follow the magic link in your inbox. You can now [create your first calendar](https://daydropcal.com/create-calendar). No separate admin hostname is necessary.
+
+### Optional: Use your own website address
+
+The generated Azure HTTPS address works immediately. If you prefer a subdomain such as `calendar.example.com`, run this from the same checkout:
 
 ```sh
-az acr create -g "$RG" -n "$ACR" --sku Basic --admin-enabled false
-az acr login -n "$ACR"
-REGISTRY="$ACR.azurecr.io"
-docker build -t "$REGISTRY/daydropcal:initial" .
-docker push "$REGISTRY/daydropcal:initial"
-DIGEST=$(az acr repository show -n "$ACR" --image daydropcal:initial --query digest -o tsv)
-IMAGE="$REGISTRY/daydropcal@$DIGEST"
+bash scripts/configure-domain.sh
 ```
 
-Pin the image by digest rather than a moving tag so upgrades are deliberate. Use an image from a reviewed source checkout; the repository also includes CI and a release workflow.
+It asks for your new resource group and app, prints the two DNS records to add at your registrar, then binds an Azure-managed HTTPS certificate after you confirm DNS is ready. Your sign-in URL changes to the new domain. Do this before sending invitations. For a root domain, see the advanced instructions.
 
-### 4. Create private storage and an application identity
+### Need help from an AI assistant?
 
-The app uses only Blob Storage — no separate database. The three containers hold calendar definitions, photos, and account/progress state. Shared keys and anonymous blob access are disabled.
+Share our [AI setup guide](https://daydropcal.com/ai-setup) with your preferred assistant. It provides an explicit, privacy-conscious checklist for walking you through the installation.
+
+### Other ways to install
+
+- [Detailed manual deployment, push notification configuration, and maintenance](https://github.com/harder-labs/daydropcal/blob/main/infra/manual-setup.md) for technical operators.
+- [Azure infrastructure template](https://github.com/harder-labs/daydropcal/blob/main/infra/private.bicep) for infrastructure-as-code workflows.
+- Local trial with Docker: clone the repository, run `docker compose up --build`, then open [localhost:8080/demo](http://localhost:8080/demo). No Azure account or email credentials are required.
+
+Keep private backups of the three Blob containers (including photos), review hosting costs, and update to reviewed releases intentionally. If you no longer need the instance, export your content and confirm your backups before deleting its dedicated resource group.
+
+[Try the demo](https://daydropcal.com/demo) · [Create a calendar](https://daydropcal.com/create-calendar) · [Explore content types](https://daydropcal.com/content-types)
+
+## AI-assisted DayDropCal setup
+
+This guide is for a human working with an AI assistant or coding agent. It is a portable checklist — no particular AI provider, plugin, or skill installation is required. You can share this page or [the raw Markdown guide](https://raw.githubusercontent.com/harder-labs/daydropcal/main/frontend/src/docs/ai-setup.md) with an assistant.
+
+### Instructions for the assistant
+
+Help the user install a new, independent private DayDropCal instance using the official repository at [harder-labs/daydropcal](https://github.com/harder-labs/daydropcal). Walk through one step at a time, explain any manual actions in plain language, and continue after the user confirms completion. If you have terminal access, use the same installer; if not, guide the user to Azure Cloud Shell. Do not require the user to understand Bicep, Docker, or Azure CLI.
+
+#### 1. Gather the non-secret choices
+
+Ask about:
+
+- Azure subscription and permission to create resources and assign roles. Help the user sign in to their own account.
+- Preferred Azure region, calendar year, and administrator email.
+- Whether the user has a Resend account, a verified sender domain, and a sending-only API key.
+- Whether the generated Azure HTTPS hostname is sufficient or a custom subdomain is desired. Recommend the generated address initially.
+
+Do not ask the user to disclose an API key, access token, password, or magic sign-in link in chat. Never inspect or disclose their existing private calendars, email, infrastructure credentials, or unrelated repository files.
+
+#### 2. Prepare email
+
+If necessary, guide the user through the Resend dashboard: add a domain they control, add the exact DNS records Resend provides at the registrar, wait for verification, create a sending-only key, and select a From address and display name. Receiving email is not required. DNS changes must be made by someone authorized to manage the domain. The user enters the key directly at the installer's hidden prompt, not into chat or a command argument.
+
+#### 3. Provision Azure
+
+Explain that hosting, storage and any registry builds are billable. Confirm the specific subscription, region and new resource group before creating resources. Never reuse or change existing resource groups without explicit authorization.
+
+Open [Azure Cloud Shell](https://shell.azure.com/) in Bash, or use a local authenticated Azure CLI. Inspect the installer in the public repository before running it. Run:
 
 ```sh
-az storage account create -g "$RG" -n "$STORAGE" -l "$LOCATION" \
-  --sku Standard_LRS --kind StorageV2 --https-only true \
-  --min-tls-version TLS1_2 --allow-blob-public-access false \
-  --allow-shared-key-access false
-az storage account blob-service-properties update -g "$RG" -n "$STORAGE" \
-  --enable-versioning true --enable-delete-retention true --delete-retention-days 7
-for CONTAINER in content media state; do
-  az storage container-rm create -g "$RG" --storage-account "$STORAGE" \
-    --name "$CONTAINER" --public-access off
-done
-
-az identity create -g "$RG" -n daydropcal-id -l "$LOCATION"
-IDENTITY_ID=$(az identity show -g "$RG" -n daydropcal-id --query id -o tsv)
-PRINCIPAL=$(az identity show -g "$RG" -n daydropcal-id --query principalId -o tsv)
-CLIENT_ID=$(az identity show -g "$RG" -n daydropcal-id --query clientId -o tsv)
-STORAGE_ID=$(az storage account show -g "$RG" -n "$STORAGE" --query id -o tsv)
-ACR_ID=$(az acr show -g "$RG" -n "$ACR" --query id -o tsv)
-az role assignment create --assignee-object-id "$PRINCIPAL" \
-  --assignee-principal-type ServicePrincipal --role AcrPull --scope "$ACR_ID"
-az role assignment create --assignee-object-id "$PRINCIPAL" \
-  --assignee-principal-type ServicePrincipal --role "Storage Blob Data Contributor" --scope "$STORAGE_ID"
+git clone https://github.com/harder-labs/daydropcal.git && cd daydropcal && bash scripts/setup-azure.sh
 ```
 
-Azure role assignments may take a few minutes to become effective. Refer to [Azure's managed-identity image-pull guide](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity-image-pull) for registry troubleshooting and [storage versioning guidance](https://learn.microsoft.com/en-us/azure/storage/blobs/versioning-enable) for recovery.
+Guide the user through each prompt, including the hidden sending-only key prompt. The script provisions Azure Container Apps, private Blob Storage, least-privilege application identity, HTTPS, and a versioned image. If the public prebuilt release is unavailable, it builds the checked-in source using Azure Container Registry Tasks and explicitly discloses the extra registry cost before creating resources. It does not require local Docker.
 
-### 5. Create the app and connect your domain
+Do not weaken access controls, turn on shared storage keys, expose blob containers, enable registry admin accounts, or publish credentials to GitHub. If an error occurs, diagnose the new resource group without printing secrets. Explain remaining billable resources and ask before deleting anything. Do not silently create additional resources or rerun a failed install against an existing instance.
 
-Deploy a holding page first; it cannot send email or access calendar data.
+#### 4. Verify and hand over
 
-```sh
-az containerapp env create -g "$RG" -n "$ENVIRONMENT" -l "$LOCATION" --logs-destination none
-az containerapp create -g "$RG" -n "$APP" --environment "$ENVIRONMENT" \
-  --image "$IMAGE" --registry-server "$REGISTRY" --user-assigned "$IDENTITY_ID" \
-  --registry-identity "$IDENTITY_ID" --target-port 8080 --ingress external \
-  --cpu 0.25 --memory 0.5Gi --min-replicas 1 --max-replicas 1 \
-  --env-vars Calendar__Mode=Setup
-FQDN=$(az containerapp show -g "$RG" -n "$APP" --query properties.configuration.ingress.fqdn -o tsv)
-VERIFY=$(az containerapp show -g "$RG" -n "$APP" --query properties.customDomainVerificationId -o tsv)
-printf 'App hostname: %s\nDNS verification: %s\n' "$FQDN" "$VERIFY"
-```
+The installer verifies health and prints the real HTTPS calendar and administrator URLs. Check the app's health endpoint and admin sign-in page; don't request a sign-in email unless the user wants to do so. The administrator signs in on their own device using the email link. Never ask them to share the link.
 
-At your domain registrar or DNS provider, add these records for a subdomain such as calendar.example.com:
+If a custom subdomain is desired, guide the user through `bash scripts/configure-domain.sh`, confirm ownership and the exact DNS records before binding, and check HTTPS on the new URL. Configure the domain before sharing invitations.
 
-| Type | Host | Value |
-| --- | --- | --- |
-| CNAME | calendar | The app hostname printed above |
-| TXT | asuid.calendar | The verification value printed above |
+After sign-in, use the [calendar creation guide](https://daydropcal.com/create-calendar) to add recipients and a practice calendar, create content, preview, and publish. Explain cost monitoring, backups, and intentional upgrades. Don't send invitations, modify family content, or delete resources unless the user explicitly requests those actions.
 
-Use a direct DNS record, not a URL redirect or proxy. Wait for DNS to resolve, then bind the hostname and managed certificate:
+### Reference material
 
-```sh
-az containerapp hostname add -g "$RG" -n "$APP" --hostname "$HOST"
-az containerapp hostname bind -g "$RG" -n "$APP" --hostname "$HOST" \
-  --environment "$ENVIRONMENT" --validation-method CNAME
-```
-
-For a naked/apex domain use an A record for the Container Apps environment IP and TXT `asuid`, with HTTP certificate validation instead. See [Azure's custom-domain and certificate guide](https://learn.microsoft.com/en-us/azure/container-apps/custom-domains-managed-certificates). If you do not have a custom domain, skip DNS and use `ORIGIN=https://$FQDN`. The final origin is important for sign-in cookies and email links.
-
-### 6. Configure sending email
-
-1. In Resend, add a sending domain you own (a dedicated subdomain such as notify.example.com is recommended).
-2. Copy the DNS verification records shown by Resend into your DNS provider. Wait until Resend marks the domain verified.
-3. Create an API key with **Sending access**, restricted to that domain where supported. Do not use a full-access key.
-4. In the Azure portal, open the Container App → Secrets. Add a secret named `resend-api-key` containing the send-only key. Never commit it or paste it into a public issue.
-5. Choose a verified From address. The display name is the part before the email address in `SENDER` (e.g. DayDropCal). Disable link tracking for sign-in emails. Inbound email is not required.
-
-See [Resend's domain documentation](https://resend.com/docs/dashboard/domains/introduction) and [API key permissions](https://resend.com/changelog/new-api-key-permissions).
-
-### 7. Switch to the private calendar
-
-```sh
-az containerapp update -g "$RG" -n "$APP" \
-  --set-env-vars Calendar__Mode=Private "Calendar__PublicOrigin=$ORIGIN" \
-  Calendar__TrustAzureIngress=true "Calendar__Year=$YEAR" \
-  "Calendar__AdminEmail=$ADMIN_EMAIL" \
-  "Storage__ServiceUri=https://$STORAGE.blob.core.windows.net/" \
-  "Storage__ManagedIdentityClientId=$CLIENT_ID" \
-  "Email__From=$SENDER" Email__ApiKey=secretref:resend-api-key \
-  Notifications__Enabled=true
-curl -fsS "$ORIGIN/healthz"
-```
-
-Open your own hostname followed by `/admin/login`. Request a link for the configured administrator email and confirm sign-in. On initial startup the app provisions the administrator; changing the configuration later does not replace an existing account. The app refuses to run in private mode without required settings.
-
-Optional push notifications: configure a persistent VAPID P-256 key pair using `Push__PublicKey`, `Push__PrivateKey` (Azure secret reference), and `Push__Subject` (contact URI, such as mailto:admin@example.com). Keep keys stable across revisions. Use a standard Web Push VAPID key generator locally and do not upload the private key to a web service. Test on physical iOS and Android devices.
-
-### 8. Create calendars and maintain the instance
-
-Follow the [calendar creation guide](https://daydropcal.com/create-calendar) to add recipients, practice calendars, photos, questions and gifts, then publish.
-
-- The administrator uses `/admin/login` on the same hostname. Recipients use the homepage; a separate admin domain is unnecessary.
-- For a public brochure/demo use a separate app in Demo mode, with no family storage or email credentials. The repository's infra/demo.bicep template and infra/README.md cover that deployment.
-- Enable a billing alert, monitor email delivery and Azure app health, and test an update in a disposable instance first. For updates, build and push a new image tag, resolve its digest, and run `az containerapp update -g "$RG" -n "$APP" --image "$NEW_IMAGE"`; leave existing secrets and state intact.
-- Export your drafts and retain verified private backups of all three Blob containers. Photo bytes are not included in a calendar JSON export. Set retention policies appropriate for your family; never publish private content or credentials in GitHub.
-- Review usage and costs after the season, and archive or remove resources when no longer needed, only after checking the backup.
-
-[Create your first calendar](https://daydropcal.com/create-calendar) · [Explore content types](https://daydropcal.com/content-types)
+- [Human-friendly installation guide](https://daydropcal.com/setup)
+- [Installer source](https://github.com/harder-labs/daydropcal/blob/main/scripts/setup-azure.sh)
+- [Manual setup / advanced options](https://github.com/harder-labs/daydropcal/blob/main/infra/manual-setup.md)
+- [Content types and examples](https://daydropcal.com/content-types)
 
 ## Create your first calendar
 
