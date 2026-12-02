@@ -412,6 +412,15 @@
               "giftRef": "demo-movie"
             },
             {
+              "type": "gift",
+              "id": "movie-link",
+              "requires": null,
+              "brand": "Imaginary Cinema",
+              "amount": "Fictional online gift card",
+              "message": "This pretend gift uses a claim link rather than a code. Open link takes you to an example website; nothing can be redeemed.",
+              "giftRef": "demo-movie-link"
+            },
+            {
               "type": "video",
               "id": "youtube-video",
               "requires": null,

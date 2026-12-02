@@ -17,6 +17,7 @@ public static class DemoEndpoints
         {
             ["demo-cocoa"] = new("demo", new DateOnly(season.Year, 12, 5), "gift", "DEMO-NOT-REDEEMABLE"),
             ["demo-movie"] = new("demo", new DateOnly(season.Year, 12, 10), "movie-card", "DEMO-MOVIE-NIGHT"),
+            ["demo-movie-link"] = new("demo", new DateOnly(season.Year, 12, 10), "movie-link", "https://example.com/"),
             ["demo-cozy"] = new("demo", new DateOnly(season.Year, 12, 12), "cozy-card", "DEMO-COZY-NIGHT")
         };
         var mediaDirectory = Path.Combine(AppContext.BaseDirectory, "demo-media");

@@ -75,6 +75,46 @@ async function checkPhotos(page, blockId, count) {
   }
 }
 
+async function checkGiftClaimLink(context,page) {
+  const code=page.locator('#block-movie-card')
+  await code.getByText('DEMO-MOVIE-NIGHT',{exact:true}).waitFor()
+  assert.equal(await code.getByRole('link',{name:/Open link/}).count(),0)
+  assert.equal(await code.getByRole('button',{name:'Copy code'}).count(),1)
+  const gift=page.locator('#block-movie-link')
+  const link=gift.getByRole('link',{name:/Open link/})
+  await link.waitFor()
+  assert.equal(await link.getAttribute('href'),'https://example.com/')
+  assert.equal(await link.getAttribute('target'),'_blank')
+  assert.equal(await link.getAttribute('rel'),'noopener noreferrer')
+  assert.equal(await gift.getByRole('button',{name:'Copy code'}).count(),1)
+  assert.equal(await gift.getByRole('button',{name:'Simulate emailing my gift'}).count(),1)
+  const size=page.viewportSize()
+  await page.setViewportSize({width:320,height:740})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320)
+  let navigated=false
+  await context.route('https://example.com/',async route=>{
+    navigated=true
+    assert.equal(route.request().headers()['referer'],undefined)
+    await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Example gift site</title><h1>Example gift site</h1>'})
+  })
+  assert.equal(navigated,false)
+  const opening=context.waitForEvent('page')
+  await link.click()
+  const popup=await opening
+  try {
+    await popup.getByRole('heading',{name:'Example gift site'}).waitFor()
+    assert.equal(popup.url(),'https://example.com/')
+    assert.equal(await popup.evaluate(()=>window.opener===null),true)
+    assert.equal(await popup.evaluate(()=>document.referrer),'')
+    assert.equal(navigated,true)
+  } finally {
+    await popup.close()
+    await context.unroute('https://example.com/')
+    if(size)await page.setViewportSize(size)
+  }
+  log('Gift claim link: plain code remains text, URL opens a separate tab without referrer, and mobile controls fit.')
+}
+
 async function testDemo() {
   if (!demo) return
   const context = await browser.newContext()
@@ -234,7 +274,7 @@ async function testDemo() {
       await page.locator('#block-baking-trivia').getByRole('button',{name:'Submit answer'}).click()
       await page.locator('#block-baking-reveal').waitFor()
     } else if (day === 10) {
-      await page.locator('#block-movie-card').getByText('DEMO-MOVIE-NIGHT').waitFor()
+      await checkGiftClaimLink(context,page)
       await page.locator('#block-movie-card').getByRole('button',{name:'Simulate emailing my gift'}).click()
       await page.locator('#block-movie-card').getByText('Demo gift email simulated. No real email was sent.').waitFor()
       const video=page.locator('#block-youtube-video')
@@ -1289,7 +1329,15 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_GATE_ONLY === '1') {
+  if(process.env.COUNTDOWN_GIFT_LINK_ONLY === '1') {
+    assert.ok(demo,'Gift claim link testing requires the public demo URL.')
+    const context=await browser.newContext()
+    const page=await context.newPage()
+    track(page)
+    await page.goto(url(demo,'/years/2026/days/10'))
+    await checkGiftClaimLink(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_GATE_ONLY === '1') {
     assert.ok(preview,'Gate editing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testGateEdit(context,page)

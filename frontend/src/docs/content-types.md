@@ -58,7 +58,7 @@ Ask an open-ended question and enter one or more accepted answers. The app ignor
 
 ## Gift card or code
 
-Enter a gift name or store, an amount or description, a message, and the private code or claim link. Examples include a coffee voucher, game credit or digital gift card. The recipient can copy the revealed code or request **Email my gift**. Gift assignments belong to a specific recipient and day; the studio never copies gift codes into another door. The pictured code is deliberately not redeemable.
+Enter a gift name or store, an amount or description, a message, and the private code or claim link. Examples include a coffee voucher, game credit or digital gift card. The recipient can copy the revealed code or request **Email my gift**. If the value is a valid HTTP or HTTPS claim URL, **Open link** opens it in a new browser tab. Gift assignments belong to a specific recipient and day; the studio never copies gift codes into another door. The pictured code is deliberately not redeemable.
 
 ![A fictional gift card with copy and email buttons](/guide-assets/type-gift.webp)
 

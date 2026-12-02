@@ -164,7 +164,9 @@ assert 'DEMO-BOOK-ONLY' not in json.dumps(call(eighth + '/open', {}))
 book = call(eighth + '/challenges/book-riddle/attempts', {'requestId': str(uuid.uuid4()), 'textAnswer': 'a book'})
 assert 'DEMO-BOOK-ONLY' in json.dumps(book)
 tenth = base + '/days/10'
-assert any(b.get('code') == 'DEMO-MOVIE-NIGHT' for b in call(tenth + '/open', {})['blocks'])
+movie = call(tenth + '/open', {})['blocks']
+assert any(b.get('code') == 'DEMO-MOVIE-NIGHT' for b in movie)
+assert any(b.get('code') == 'https://example.com/' and b['id'] == 'movie-link' for b in movie)
 assert call(tenth + '/gifts/movie-card/send', {})['state'] == 'sent'
 twelfth = base + '/days/12'
 opened12 = call(twelfth + '/open', {})
