@@ -108,7 +108,6 @@ onUnmounted(()=>{stopHandshake();resizeObserver?.disconnect();window.removeEvent
   <section ref="section" class="embedded-media" :class="{ 'spotify-media': type === 'spotify' }" :aria-label="label">
     <p class="eyebrow">{{ type === 'spotify' ? '♫ A song for you' : '▶ A video for you' }}</p>
     <h2>{{ label }}</h2>
-    <p class="muted small">Hosted by {{ provider === 'Video file' ? 'an external video host' : provider }}. {{autoPlay?'The player loads automatically and tries to play. Tap Play if your browser blocks it.':'The player connects to that service only when you load it.'}}</p>
     <div class="player-controls">
       <button v-if="!loaded" class="primary media-load" type="button" @click="loaded=true;error=''">{{ playLabel }}</button>
       <button v-else class="secondary media-load" type="button" @click="closePlayer">Close player</button>
@@ -127,6 +126,5 @@ onUnmounted(()=>{stopHandshake();resizeObserver?.disconnect();window.removeEvent
         <button type="button" class="secondary" :disabled="busy" @click="confirmStarted">Continue after playing</button>
       </details>
     </div>
-    <p v-if="type==='spotify'" class="muted small">Playback depends on Spotify availability, region and account. Open the track in Spotify for the full experience.</p>
   </section>
 </template>

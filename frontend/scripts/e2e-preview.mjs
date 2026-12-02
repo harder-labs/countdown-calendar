@@ -172,6 +172,7 @@ async function testDemo() {
     if (day === 2) {
       await checkPhotos(page,'cocoa-photo',1)
       const video=page.locator('#block-flower-video')
+      assert.equal(await video.getByText(/Hosted by|The player connects to that service/).count(),0)
       assert.equal(await video.locator('video').count(),0)
       await video.getByRole('button',{name:'Load video player'}).click()
       await video.locator('video[controls]').waitFor()
@@ -263,6 +264,7 @@ async function testDemo() {
       await page.locator('#block-cozy-trivia').getByRole('button',{name:'Submit answer'}).click()
       await page.locator('#block-cozy-card').getByText('DEMO-COZY-NIGHT').waitFor()
       const song=page.locator('#block-cozy-song')
+      assert.equal(await song.getByText(/Hosted by|Playback depends on Spotify/).count(),0)
       assert.equal(await song.locator('iframe').count(),0)
       await song.getByRole('button',{name:'Load Spotify player'}).click()
       await song.locator('iframe').waitFor()
@@ -671,10 +673,11 @@ async function testConcurrentAdministrators(owner,ownerPage) {
     await api(coAdmin,preview,'/api/admin/administrators',{expected:403})
     const studio=async page=>{
       await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
-      await page.getByLabel('Recipient',{exact:true}).selectOption(recipient.id)
+      await page.locator('.editor-panel select').first().selectOption(recipient.id)
       await page.locator('.editor-days button').first().waitFor()
     }
     await Promise.all([studio(ownerPage),studio(coPage)])
+    log('Both independent administrator sessions opened the shared studio.')
     const edit=async(page,n,value)=>{
       await page.locator('.editor-days button').nth(n-1).click()
       const field=page.locator('.editor-card').first().getByLabel('Message',{exact:true})
@@ -696,6 +699,7 @@ async function testConcurrentAdministrators(owner,ownerPage) {
     await ownerPage.getByText('Draft saved.',{exact:true}).waitFor()
     await save(coPage)
     await coPage.getByText(/Other administrators’ non-overlapping changes were merged/).waitFor()
+    log('Concurrent disjoint-door edits merged.')
     let shared=(await api(owner,preview,'/api/admin/season/draft')).content.season.calendars.find(c=>c.recipientId===recipient.id)
     assert.equal(shared.days[date(20)].blocks[0].text,'Fictional owner edit')
     assert.equal(shared.days[date(21)].blocks[0].text,'Fictional co-admin edit')
