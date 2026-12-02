@@ -77,6 +77,7 @@ for path, headings in {
 }.items():
     html = call(path).decode('utf-8')
     assert 'data-prerendered' in html and '<h1' in html and all(heading in html for heading in headings), path
+    assert 'Made with love by' in html and 'https://harder.dev/' in html, path
     page = PublicMetadata()
     page.feed(html)
     assert page.title not in titles and page.title != 'DayDropCal', path

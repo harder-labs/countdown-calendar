@@ -11,6 +11,6 @@ const updateSW = inject<() => void>('updateSW', () => {})
     </header>
     <div v-if="updateAvailable" class="notice" role="status">An update is ready. Finish your activity, then <button class="primary" @click="updateSW?.()">Update calendar</button></div>
     <main id="main" tabindex="-1"><RouterView :key="$route.fullPath" /></main>
-    <footer>Made for moments that matter. <span>✦</span> <a href="https://github.com/harder-labs/daydropcal">Open source</a></footer>
+    <footer>Made with love by <a href="https://harder.dev/">Harder Labs</a> <span>✦</span> <a href="https://github.com/harder-labs/daydropcal">Open source</a></footer>
   </div>
 </template>

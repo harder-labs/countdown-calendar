@@ -25,6 +25,14 @@ public static class PrivateEndpoints
         var push = app.Services.GetRequiredService<CalendarPush>();
         var pushSettings = app.Services.GetRequiredService<PushSettings>();
 
+        // Public by design: only the two editable welcome strings, never family calendar content.
+        app.MapGet("/api/welcome", async (HttpContext c) =>
+        {
+            var page = await content.Welcome(c.RequestAborted);
+            return Results.Ok(new { page.Heading, page.Message });
+        })
+            .RequireRateLimiting("login");
+
         app.MapPost("/api/auth/request-link", async (LinkRequest request, HttpContext context) =>
         {
             await accounts.RequestLink(request, context.RequestAborted);
@@ -53,10 +61,10 @@ public static class PrivateEndpoints
         });
 
         var recipient = Authorized("/api", PrivateAccounts.Recipient);
-        recipient.MapGet("/me", (HttpContext context) =>
+        recipient.MapGet("/me", async (HttpContext context) =>
         {
             var account = Current(context);
-            return Results.Ok(new { account.DisplayName, options.Year, mode = "private", account.IsTest, account.TimeZone, account.AutomaticEmail, account.ReminderEmail, account.ReminderPush, pushPublicKey = pushSettings.Enabled ? pushSettings.PublicKey : null, preview = options.PreviewMode, localDate = calendars.LocalDate(account) });
+            return Results.Ok(new { account.DisplayName, options.Year, mode = "private", account.IsTest, account.TimeZone, account.AutomaticEmail, account.ReminderEmail, account.ReminderPush, pushPublicKey = pushSettings.Enabled ? pushSettings.PublicKey : null, preview = options.PreviewMode, localDate = calendars.LocalDate(account), calendarHero = (await content.Welcome(context.RequestAborted)).Hero });
         });
         recipient.MapGet("/years/{year:int}/calendar", async (int year, HttpContext context) =>
         {
@@ -104,6 +112,8 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
 
         var admin = Authorized("/api/admin", PrivateAccounts.Admin);
+        admin.MapGet("/welcome", async (HttpContext c) => Results.Ok(await content.Welcome(c.RequestAborted)));
+        admin.MapPut("/welcome", async (WelcomePage input, HttpContext c) => Results.Ok(await content.SaveWelcome(input, c.RequestAborted)));
         admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin", preview = options.PreviewMode }));
         admin.MapGet("/preview-mail", async (HttpContext c) =>
         {

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, request, errorMessage } from '../api'
 import CalendarEditor from '../components/admin/CalendarEditor.vue'
 import InvitationDialog from '../components/admin/InvitationDialog.vue'
+import WelcomeEditor from '../components/admin/WelcomeEditor.vue'
 import TimeZonePicker from '../components/admin/TimeZonePicker.vue'
 import { clearAdminSession, readAdminSession, writeAdminSession } from '../components/admin/admin-session'
 interface Recipient {
@@ -11,7 +12,7 @@ interface Recipient {
   isTest: boolean; testNow?: string; automaticEmail: boolean; progressVersion: number
 }
 const router = useRouter()
-type AdminTab = 'calendar'|'recipients'|'mail'
+type AdminTab = 'calendar'|'recipients'|'welcome'|'mail'
 const studioVisited=ref(false)
 const ready = ref(false); const year = ref(2026); const tab = ref<AdminTab>('calendar')
 const editor = ref<InstanceType<typeof CalendarEditor>>()
@@ -44,7 +45,7 @@ async function load() {
     recipients.value = await request<Recipient[]>('/admin/recipients')
     if (!ready.value) {
       const remembered = readAdminSession<AdminTab>('tab')
-      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'mail' && preview.value) tab.value = remembered
+      if (remembered === 'recipients' || remembered === 'calendar' || remembered === 'welcome' || remembered === 'mail' && preview.value) tab.value = remembered
       if (tab.value === 'mail') void loadMail()
     }
     if (tab.value === 'calendar') studioVisited.value = true
@@ -105,8 +106,9 @@ onUnmounted(() => clearTimeout(feedbackTimer))
     <p v-if="loading" class="notice" role="status">Loading recipients…</p>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
-    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
+    <div class="editor-tabs" aria-label="Administration sections"><button class="primary" :aria-pressed="tab==='calendar'" @click="tab='calendar'">Calendar studio</button><button class="primary" :aria-pressed="tab==='recipients'" @click="tab='recipients'">Recipients &amp; test calendars</button><button class="primary" :aria-pressed="tab==='welcome'" @click="tab='welcome'">Welcome page</button><button v-if="preview" class="primary" :aria-pressed="tab==='mail'" @click="loadMail">Preview mailbox</button></div>
     <CalendarEditor v-if="ready && studioVisited" ref="editor" v-show="tab==='calendar'" :recipients="recipients" :year="year" :active="tab==='calendar'" @unauthorized="router.replace('/admin/login')"/>
+    <WelcomeEditor v-if="tab==='welcome' && ready" @unauthorized="router.replace('/admin/login')"/>
     <template v-if="tab==='mail'">
       <article class="block"><h2>Fictional preview mailbox</h2><p>Only this administrator can see these captured test emails. No email is sent externally. Use .test addresses for recipients.</p><button class="primary" @click="loadMail">Refresh mailbox</button></article>
       <article v-for="m in mailbox" :key="m.sentAt + m.email" class="block"><h3>{{ m.subject }}</h3><p>{{ m.email }} · {{ new Date(m.sentAt).toLocaleString() }}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.text }}</p><a v-if="signInLink(m.text)" :href="signInLink(m.text)" class="primary">Open test sign-in link</a></article>

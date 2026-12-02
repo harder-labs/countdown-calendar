@@ -745,3 +745,15 @@ footer span {
 .invitation-dialog .input-label input { width:100%; font-size:16px; }
 .invitation-dialog .rich-editor textarea { font-size:16px; }
 .invitation-dialog .invitation-actions { justify-content:flex-end; }
+
+.welcome-message { white-space:pre-wrap; overflow-wrap:anywhere; }
+.login-other { text-align:center; margin:12px 0 0; font-size:.78rem; color:#c8d8cc; }
+.login-other a { display:inline-flex; align-items:center; min-height:44px; text-decoration:underline; text-underline-offset:3px; }
+.welcome-preview { border:1px solid #b8c5af; background:#fff9e9; padding:16px; border-radius:10px; overflow-wrap:anywhere; }
+.welcome-editor .editor-toolbar .media-external { font-size:.9rem; }
+
+.progress-panel + .doors { margin-top:12px; }
+.hero h1 { overflow-wrap:anywhere; }
+.welcome-hero-preview { background:#153b34; color:var(--cream); text-align:center; padding:20px 14px; border-radius:10px; overflow-wrap:anywhere; }
+.welcome-hero-preview .eyebrow,.welcome-hero-preview em { color:var(--gold); }
+.welcome-hero-preview h2 { font-size:clamp(1.6rem,4vw,2.5rem); margin:10px 0; }

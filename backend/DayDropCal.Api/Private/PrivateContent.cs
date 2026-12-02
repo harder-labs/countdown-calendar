@@ -11,6 +11,16 @@ public sealed record DraftMetadata(string? Revision, string? PublishedRevision, 
 public sealed record DraftDayChange(string RecipientId, int Day, DayDefinition Definition);
 public sealed record PatchDraftRequest(string? Revision, IReadOnlyList<string> AddedRecipients, IReadOnlyList<DraftDayChange> Days, Dictionary<string, GiftAssignment?> Gifts);
 public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
+public sealed record CalendarHero(string Tagline, string Title, string Accent, string Description)
+{
+    public static CalendarHero Default { get; } = new("A little joy behind every door", "The December", "Countdown", "Twenty-four days of small surprises, warm wishes, and a little winter magic.");
+}
+
+public sealed record WelcomePage(string Heading, string Message, CalendarHero? Hero = null)
+{
+    public static WelcomePage Default { get; } = new("A little magic to get started", "Enter your email address to receive a one-time sign-in link. No password needed.", CalendarHero.Default);
+}
+
 public sealed record PreviewRequest(string RecipientId, int Day, string[]? Completed, string[]? SentEmails, DayDefinition? Definition = null, string[]? StartedVideos = null);
 
 public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts, PrivateMedia media, PrivateOptions options, TimeProvider time)
@@ -19,6 +29,50 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
     private readonly string draftKey = $"{options.Year}/draft.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private BlobDocument<SeasonPublication>? publicationCache;
+    private const string welcomeKey = "welcome.json";
+    private readonly SemaphoreSlim welcomeLock = new(1);
+    private WelcomePage? welcomeCache;
+    private DateTimeOffset welcomeCheckedAt;
+
+    // This separate document contains presentation text only. Public endpoints
+    // project just the sign-in greeting; the calendar hero is recipient-only.
+    // A small cache avoids a storage read for every unauthenticated page visit.
+    public async Task<WelcomePage> Welcome(CancellationToken ct)
+    {
+        await welcomeLock.WaitAsync(ct);
+        try
+        {
+            if (welcomeCache is not null && time.GetUtcNow() - welcomeCheckedAt < TimeSpan.FromSeconds(30))
+                return welcomeCache;
+            var saved = (await blobs.Read<WelcomePage>("content", welcomeKey, ct))?.Value ?? WelcomePage.Default;
+            welcomeCache = saved with { Hero = saved.Hero ?? CalendarHero.Default };
+            welcomeCheckedAt = time.GetUtcNow();
+            return welcomeCache;
+        }
+        finally { welcomeLock.Release(); }
+    }
+
+    public async Task<WelcomePage> SaveWelcome(WelcomePage input, CancellationToken ct)
+    {
+        if (input.Heading is not { Length: > 0 and <= 120 } || string.IsNullOrWhiteSpace(input.Heading)
+            || input.Heading.Any(char.IsControl) || input.Message is not { Length: > 0 and <= 2000 } || string.IsNullOrWhiteSpace(input.Message))
+            throw new CalendarRuleException("Enter a heading (up to 120 characters) and welcome message (up to 2000 characters).");
+        var hero = input.Hero ?? CalendarHero.Default;
+        if (hero.Tagline is not { Length: <= 120 } || hero.Title is not { Length: > 0 and <= 120 } || string.IsNullOrWhiteSpace(hero.Title)
+            || hero.Accent is not { Length: <= 120 } || hero.Description is not { Length: <= 1000 })
+            throw new CalendarRuleException("Enter a calendar title and keep the other calendar text within its length limits.");
+        var value = new WelcomePage(input.Heading.Trim(), input.Message.Trim(),
+            new CalendarHero(hero.Tagline.Trim(), hero.Title.Trim(), hero.Accent.Trim(), hero.Description.Trim()));
+        await welcomeLock.WaitAsync(ct);
+        try
+        {
+            await blobs.Change<WelcomePage, bool>("content", welcomeKey, current => (current == value ? null : value, true), ct);
+            welcomeCache = value;
+            welcomeCheckedAt = time.GetUtcNow();
+            return value;
+        }
+        finally { welcomeLock.Release(); }
+    }
 
     public async Task<PublishedSnapshot?> Published(CancellationToken ct)
     {

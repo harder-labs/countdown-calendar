@@ -629,6 +629,60 @@ async function verifyDoor(recipient, session, day) {
   log(`PASS ${label}: ${visible.length} visible blocks, ${completed.size} completed gates, ${exhausted.size} exhausted.`)
 }
 
+async function testWelcome(admin,page) {
+  const original=await api(admin,preview,'/api/admin/welcome')
+  const recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test')
+  assert.ok(recipient?.isTest,'Welcome testing requires the fictional QA Studio calendar.')
+  const anon=await browser.newContext()
+  try {
+    await page.goto(url(preview,'/admin'))
+    await page.getByRole('button',{name:'Welcome page',exact:true}).click()
+    await page.getByLabel('Welcome heading',{exact:true}).fill('Welcome to our fictional countdown!')
+    await page.getByLabel('Welcome message',{exact:true}).fill('A fictional greeting. Sign in with your email.')
+    await page.getByLabel('Small heading',{exact:true}).fill('Signed-in fictional tagline')
+    await page.getByLabel('Calendar title',{exact:true}).fill('Our fictional')
+    await page.getByLabel('Second title line (optional)',{exact:true}).fill('Countdown')
+    await page.getByLabel('Calendar description',{exact:true}).fill('Signed-in fictional description')
+    await page.getByRole('button',{name:'Save welcome page',exact:true}).click()
+    await page.getByText('Welcome page saved.',{exact:true}).waitFor()
+    const publicSettings=await api(anon,preview,'/api/welcome')
+    assert.deepEqual(publicSettings,{heading:'Welcome to our fictional countdown!',message:'A fictional greeting. Sign in with your email.'})
+    const login=await anon.newPage()
+    await login.goto(preview)
+    await login.getByRole('heading',{name:'Welcome to our fictional countdown!',exact:true}).waitFor()
+    await login.getByText('A fictional greeting. Sign in with your email.',{exact:true}).waitFor()
+    assert.equal(await login.getByText('Signed-in fictional description',{exact:true}).count(),0)
+    const adminLink=login.getByRole('link',{name:'Administrator sign in',exact:true})
+    assert.equal(await adminLink.count(),1)
+    assert.equal(await adminLink.evaluate(el=>!!el.closest('article')),false)
+    assert.ok(await adminLink.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))<16)
+    assert.equal(await login.getByRole('link',{name:'Harder Labs'}).getAttribute('href'),'https://harder.dev/')
+    await login.getByLabel('Email address',{exact:true}).fill('not-a-recipient@example.test')
+    await login.getByRole('button',{name:'Email me a sign-in link'}).click()
+    await login.getByRole('heading',{name:'Check your inbox',exact:true}).waitFor()
+    assert.equal(await adminLink.count(),0)
+    assert.equal(await login.getByRole('link',{name:'Harder Labs'}).count(),1)
+    const session=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
+    try {
+      await session.page.setViewportSize({width:997,height:930})
+      await session.page.getByText('Signed-in fictional tagline',{exact:true}).waitFor()
+      await session.page.getByRole('heading',{name:/Our fictional.*Countdown/}).waitFor()
+      await session.page.getByText('Signed-in fictional description',{exact:true}).waitFor()
+      await session.page.locator('.progress-panel').getByText('December 2026',{exact:true}).waitFor()
+      // The practice banner normally separates these elements. Remove it only
+      // in this browser's DOM to check the ordinary recipient layout as well.
+      await session.page.locator('.demo-banner').evaluate(el=>el.remove())
+      const gap=await session.page.evaluate(()=>document.querySelector('.doors').getBoundingClientRect().top-document.querySelector('.progress-panel').getBoundingClientRect().bottom)
+      assert.ok(gap>=11&&gap<=14,'Normal desktop calendar needs a small gap: '+gap)
+      assert.equal(await session.page.getByRole('link',{name:'Harder Labs'}).getAttribute('href'),'https://harder.dev/')
+    } finally {await session.context.close()}
+    log('Welcome settings: personalized sign-in and recipient hero, public-only projection, discreet admin link, no link after requesting email, footer credit, and desktop door spacing verified.')
+  } finally {
+    await api(admin,preview,'/api/admin/welcome',{method:'PUT',data:original})
+    await anon.close()
+  }
+}
+
 async function testInvitation(admin,page) {
   const recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test')
   assert.ok(recipient?.isTest,'Invitation testing requires the published fictional QA Studio calendar.')
@@ -870,6 +924,7 @@ async function testStudio(admin, page, approvedRevision) {
   assert.equal((await studioMessages()).filter(message=>!previousMail.has(mailKey(message))).length,1,'Exactly one new captured studio email')
   log('Admin browser: create recipient, author, copy days, reorder, gate, resize/upload photo, preview, publish, recipient reveal and frozen day passed.')
   await testInvitation(admin,page)
+  await testWelcome(admin,page)
 }
 
 async function testPrivate() {
@@ -932,7 +987,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_INVITATION_ONLY === '1') {
+  if(process.env.COUNTDOWN_WELCOME_ONLY === '1') {
+    assert.ok(preview,'Welcome-only testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testWelcome(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_INVITATION_ONLY === '1') {
     assert.ok(preview,'Invitation-only testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testInvitation(context,page)

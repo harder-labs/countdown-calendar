@@ -106,6 +106,7 @@ app.Use(async (context, next) =>
             if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
             {
                 if (photo) limit.MaxRequestBodySize = PrivateMedia.MaxUploadBytes;
+                else if (!isDemo && HttpMethods.IsPut(context.Request.Method) && context.Request.Path == "/api/admin/welcome") limit.MaxRequestBodySize = 32 * 1024;
                 else if (!isDemo && HttpMethods.IsPost(context.Request.Method) && (context.Request.Path == "/api/admin/format-preview" || (context.Request.Path.StartsWithSegments("/api/admin/recipients") && context.Request.Path.Value?.EndsWith("/invitation", StringComparison.Ordinal) == true))) limit.MaxRequestBodySize = 64 * 1024;
                 else if (!isDemo && ((HttpMethods.IsPut(context.Request.Method) || HttpMethods.IsPatch(context.Request.Method)) && context.Request.Path == "/api/admin/season/draft"
                     || HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/api/admin/season/preview")) limit.MaxRequestBodySize = 4_000_000;
@@ -144,7 +145,7 @@ if (isSetup)
     app.MapGet("/", () => Results.Content("""
         <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex,nofollow"><title>DayDropCal · Coming soon</title><link rel="stylesheet" href="/setup.css"></head>
-        <body><main><p class="brand">Day Drop Cal</p><h1>A little joy is on the way.</h1><p>This private calendar is being set up. Please check back later.</p></main></body></html>
+        <body><main><p class="brand">Day Drop Cal</p><h1>A little joy is on the way.</h1><p>This private calendar is being set up. Please check back later.</p><footer>Made with love by <a href="https://harder.dev/">Harder Labs</a></footer></main></body></html>
         """, "text/html; charset=utf-8"));
     app.MapGet("/setup.css", () => Results.File(Path.Combine(app.Environment.WebRootPath, "setup.css"), "text/css"));
     app.Run();

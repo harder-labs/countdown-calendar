@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, request, errorMessage, type Calendar, type Profile } from '../api'
+import { ApiError, request, errorMessage, defaultCalendarHero, type Calendar, type Profile } from '../api'
 import BrochureView from './BrochureView.vue'
 const route = useRoute(); const router = useRouter()
 const calendar = ref<Calendar>(); const profile = ref<Profile>(); const error = ref(''); const loading = ref(false)
+const hero = computed(() => profile.value?.calendarHero ?? defaultCalendarHero)
 const count = computed(() => calendar.value?.items.filter(i => i.state === 'opened').length ?? 0)
-const today = computed(() => Number(calendar.value?.localDate.slice(-2)))
+const today = computed(() => {
+  const c=calendar.value
+  return c?.localDate.startsWith(`${c.year}-12-`) ? Number(c.localDate.slice(-2)) : 0
+})
 async function load() {
   if (loading.value) return
   loading.value = true; error.value = ''
@@ -26,9 +30,9 @@ onUnmounted(() => document.removeEventListener('visibilitychange', resume))
   <template v-else>
   <div class="hero">
     <div class="ornament" aria-hidden="true">✳</div>
-    <p class="eyebrow">A little joy behind every door</p>
-    <h1>The December<br/><em>Countdown</em></h1>
-    <p>Twenty-four days of small surprises, warm wishes, and a little winter magic.</p>
+    <p v-if="hero.tagline" class="eyebrow">{{hero.tagline}}</p>
+    <h1>{{hero.title}}<template v-if="hero.accent"><br/><em>{{hero.accent}}</em></template></h1>
+    <p v-if="hero.description" class="welcome-message">{{hero.description}}</p>
   </div>
   <div v-if="loading" class="notice" role="status">Preparing your calendar…</div>
   <div v-else-if="error" class="notice" role="alert">{{ error }} <button class="primary" @click="load">Try again</button></div>

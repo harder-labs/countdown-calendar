@@ -1,6 +1,9 @@
 export type DoorState = 'locked' | 'available' | 'opened'
 export interface Calendar { year: number; localDate: string; items: { day: number; state: DoorState }[] }
-export interface Profile { displayName: string; year: number; mode: 'demo' | 'private'; localDate: string; isTest?: boolean; timeZone?: string; automaticEmail?: boolean; reminderEmail?: boolean; reminderPush?: boolean; pushPublicKey?: string; preview?: boolean }
+export interface CalendarHero { tagline:string; title:string; accent:string; description:string }
+export const defaultCalendarHero:CalendarHero={tagline:'A little joy behind every door',title:'The December',accent:'Countdown',description:'Twenty-four days of small surprises, warm wishes, and a little winter magic.'}
+export const defaultWelcome={heading:'A little magic to get started',message:'Enter your email address to receive a one-time sign-in link. No password needed.'}
+export interface Profile { calendarHero?:CalendarHero; displayName: string; year: number; mode: 'demo' | 'private'; localDate: string; isTest?: boolean; timeZone?: string; automaticEmail?: boolean; reminderEmail?: boolean; reminderPush?: boolean; pushPublicKey?: string; preview?: boolean }
 export interface Choice { id: string; label: string }
 export interface VisiblePhoto { url: string; alt: string; caption?: string }
 export type Block = { id: string } & (

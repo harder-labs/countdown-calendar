@@ -51,6 +51,9 @@ public sealed class PrivateIntegrationTests
             var admin1 = factory.CreateClient(); var admin2 = factory.CreateClient();
             var anon = factory.CreateClient();
             Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/me", ct)).StatusCode);
+            var initialWelcome = await Json(await anon.GetAsync("/api/welcome", ct));
+            Assert.Equal(WelcomePage.Default.Heading, initialWelcome.GetProperty("heading").GetString());
+            Assert.Equal(2, initialWelcome.EnumerateObject().Count());
             Assert.Equal(HttpStatusCode.NotFound, (await Post(anon, "/api/demo/reset", new { })).StatusCode);
             Assert.Equal(HttpStatusCode.Accepted, (await Post(anon, "/api/auth/request-link", new { email = "unknown@example.test", purpose = "recipient" })).StatusCode);
             Assert.Empty(Directory.GetFiles(mailbox));
@@ -63,6 +66,15 @@ public sealed class PrivateIntegrationTests
             var admin = attempts[0].IsSuccessStatusCode ? admin1 : admin2;
             Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            var customWelcome = new WelcomePage("Welcome to a fictional calendar", "Sign in with your email.", new("Fictional private tagline", "Our fictional", "Countdown", "Fictional private description"));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Put(anon, "/api/admin/welcome", customWelcome)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Put(admin, "/api/admin/welcome", customWelcome with { Heading = "" })).StatusCode);
+            var savedWelcome = await Json(await Put(admin, "/api/admin/welcome", customWelcome));
+            Assert.Equal(customWelcome.Hero!.Title, savedWelcome.GetProperty("hero").GetProperty("title").GetString());
+            var publicWelcome = await Json(await anon.GetAsync("/api/welcome", ct));
+            Assert.Equal(customWelcome.Heading, publicWelcome.GetProperty("heading").GetString());
+            Assert.Equal(customWelcome.Message, publicWelcome.GetProperty("message").GetString());
+            Assert.Equal(2, publicWelcome.EnumerateObject().Count());
             var formatting = await Json(await Post(admin, "/api/admin/format-preview", new { text = "**Hello**\n\n<script>alert(1)</script>" }));
             var formatted = formatting.GetProperty("html").GetString()!;
             Assert.Contains("<strong>Hello</strong>", formatted);
@@ -111,6 +123,8 @@ public sealed class PrivateIntegrationTests
             await RequestLink(bob, "bob@example.test", "recipient");
             var bLogin = await Post(bob, "/api/auth/exchange", new { token = Token(mailbox, "bob@example.test"), purpose = "recipient" });
             Assert.Equal(HttpStatusCode.OK, bLogin.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Put(alice, "/api/admin/welcome", customWelcome)).StatusCode);
+            Assert.Equal(customWelcome.Hero!.Title, (await Json(await alice.GetAsync("/api/me", ct))).GetProperty("calendarHero").GetProperty("title").GetString());
             Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, invitationPath, invitation)).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, invitationPath, new { requestId = Guid.Empty, subject = invitation.subject, text = invitation.text, format = "markdown" })).StatusCode);
             var inviteResult = await Json(await Post(admin, invitationPath, invitation));
@@ -301,6 +315,8 @@ public sealed class PrivateIntegrationTests
             await using var restarted = new Factory(mailbox, clock);
             var afterRestart = restarted.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
             afterRestart.DefaultRequestHeaders.Add("Cookie", aCookie);
+            Assert.Equal(customWelcome.Heading, (await Json(await afterRestart.GetAsync("/api/welcome", ct))).GetProperty("heading").GetString());
+            Assert.Equal(customWelcome.Hero!.Title, (await Json(await afterRestart.GetAsync("/api/me", ct))).GetProperty("calendarHero").GetProperty("title").GetString());
             Assert.Contains("ALICE-FICTIONAL", await afterRestart.GetStringAsync(day, ct));
 
             Assert.Equal(HttpStatusCode.OK, (await Post(admin, $"/api/admin/recipients/{bId}/revoke", new { })).StatusCode);
