@@ -112,7 +112,7 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
 
         var admin = Authorized("/api/admin", PrivateAccounts.Admin);
-        admin.MapGet("/welcome", async (HttpContext c) => Results.Ok(await content.Welcome(c.RequestAborted)));
+        admin.MapGet("/welcome", (Func<HttpContext, Task<IResult>>)(async c => Results.Ok(await content.Welcome(c.RequestAborted))));
         admin.MapPut("/welcome", async (WelcomePage input, HttpContext c) => Results.Ok(await content.SaveWelcome(input, c.RequestAborted)));
         admin.MapGet("/me", (HttpContext c) => Results.Ok(new { Current(c).DisplayName, options.Year, role = "admin", preview = options.PreviewMode }));
         admin.MapGet("/preview-mail", async (HttpContext c) =>

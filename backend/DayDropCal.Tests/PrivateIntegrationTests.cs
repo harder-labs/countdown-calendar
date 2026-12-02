@@ -66,6 +66,8 @@ public sealed class PrivateIntegrationTests
             var admin = attempts[0].IsSuccessStatusCode ? admin1 : admin2;
             Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/me", ct)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/me", ct)).StatusCode);
+            var initialAdminWelcome = await Json(await admin.GetAsync("/api/admin/welcome", ct));
+            Assert.Equal(CalendarHero.Default.Title, initialAdminWelcome.GetProperty("hero").GetProperty("title").GetString());
             var customWelcome = new WelcomePage("Welcome to a fictional calendar", "Sign in with your email.", new("Fictional private tagline", "Our fictional", "Countdown", "Fictional private description"));
             Assert.Equal(HttpStatusCode.Unauthorized, (await Put(anon, "/api/admin/welcome", customWelcome)).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await Put(admin, "/api/admin/welcome", customWelcome with { Heading = "" })).StatusCode);

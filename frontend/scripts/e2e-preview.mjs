@@ -631,6 +631,7 @@ async function verifyDoor(recipient, session, day) {
 
 async function testWelcome(admin,page) {
   const original=await api(admin,preview,'/api/admin/welcome')
+  assert.ok(typeof original.heading==='string' && original.hero,'Welcome settings must be returned as JSON')
   const recipient=(await api(admin,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test')
   assert.ok(recipient?.isTest,'Welcome testing requires the fictional QA Studio calendar.')
   const anon=await browser.newContext()
