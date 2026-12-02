@@ -936,6 +936,26 @@ async function testPollResults(admin,page) {
   log('Poll results: default practice exclusion, saved choices, vote totals, day filter, refresh and mobile layout verified.')
 }
 
+async function testOpenedDoor(admin,page,recipient) {
+  const before=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
+  assert.equal((await api(before.context,preview,'/api/years/2026/days/1')).state,'opened')
+  await before.context.close()
+  await page.getByRole('button',{name:'Reload draft',exact:true}).click()
+  await page.getByText('You can edit a door even after it has been opened.',{exact:false}).waitFor()
+  const openedNote=page.locator('.editor-card').getByLabel('Message',{exact:true})
+  const text=(await openedNote.inputValue()).includes('Updated after opening')?'Corrected after opening':'Updated after opening'
+  await openedNote.fill('**'+text+'**')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish calendars'}).click()
+  await page.getByText('Calendars published.',{exact:true}).waitFor()
+  const revisit=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
+  await revisit.page.goto(url(preview,'/years/2026/days/1'))
+  await revisit.page.getByText(text,{exact:true}).waitFor()
+  await revisit.page.getByText('You got it!',{exact:false}).waitFor()
+  await revisit.context.close()
+  log('Opened door: edited and republished without resetting completed challenge.')
+}
+
 async function testStudio(admin, page, approvedRevision) {
   if(process.env.COUNTDOWN_STUDIO !== '1') return
   const start=await api(admin,preview,'/api/admin/season/draft')
@@ -1119,18 +1139,7 @@ async function testStudio(admin, page, approvedRevision) {
   await revealedPhoto.evaluate(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Photo did not finish loading')),15000))]))
   log('Studio media: native playback, Spotify autoplay request, gated reveal and photo verified.')
   await session.context.close()
-  await page.getByRole('button',{name:'Reload draft',exact:true}).click()
-  await page.getByText('You can edit a door even after it has been opened.',{exact:false}).waitFor()
-  const openedNote=page.locator('.editor-card').first().getByLabel('Message',{exact:true})
-  await openedNote.fill('**Updated after opening**')
-  page.once('dialog',dialog=>dialog.accept())
-  await page.getByRole('button',{name:'Publish calendars'}).click()
-  await page.getByText('Calendars published.',{exact:true}).waitFor()
-  const revisit=await loginRecipient(admin,{...recipient,label:'STUDIO',auto:true})
-  await revisit.page.goto(url(preview,'/years/2026/days/1'))
-  await revisit.page.getByText('Updated after opening',{exact:true}).waitFor()
-  await revisit.page.getByText('You got it!',{exact:false}).waitFor()
-  await revisit.context.close()
+  await testOpenedDoor(admin,page,recipient)
   await page.getByRole('button',{name:'Preview mailbox'}).click()
   await page.getByRole('heading',{name:'Fictional preview mailbox'}).waitFor()
   await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
@@ -1200,7 +1209,23 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_POLLS_ONLY === '1') {
+  if(process.env.COUNTDOWN_OPENED_ONLY === '1') {
+    assert.ok(preview,'Opened-door testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    const recipient=(await api(context,preview,'/api/admin/recipients')).find(a=>a.email==='e2e-studio@example.test'&&a.isTest&&a.active)
+    assert.ok(recipient,'Expected the already opened studio practice fixture')
+    const before=await api(context,preview,'/api/admin/season/draft')
+    assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
+    await page.goto(url(preview,'/admin'))
+    await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+    await page.locator('.editor-panel select').first().selectOption(recipient.id)
+    await page.locator('.editor-days button').first().click()
+    const messages=async()=> (await api(context,preview,'/api/admin/preview-mail')).filter(m=>m.email===recipient.email&&m.subject==='Studio gated email')
+    const count=(await messages()).length
+    await testOpenedDoor(context,page,recipient)
+    assert.equal((await messages()).length,count,'Revisiting the edited door must not resend an email')
+    await context.close()
+  } else if(process.env.COUNTDOWN_POLLS_ONLY === '1') {
     assert.ok(preview,'Poll results testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testPollResults(context,page)
