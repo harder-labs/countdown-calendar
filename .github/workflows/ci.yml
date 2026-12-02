@@ -67,7 +67,17 @@ jobs:
           bash -n scripts/setup-azure.sh scripts/configure-domain.sh
           python3 scripts/test-setup-azure.py
           az bicep build --file infra/demo.bicep --stdout > /dev/null
-          az bicep build --file infra/private.bicep --stdout > /dev/null
+          az bicep build --file infra/private.bicep --stdout > /tmp/daydropcal-arm.json
+          python3 - <<'PY'
+          import json
+          def load(path):
+              with open(path) as file:
+                  template = json.load(file)
+              template.pop('metadata', None)  # Bicep compiler version and template hash
+              return template
+          assert load('/tmp/daydropcal-arm.json') == load('infra/azuredeploy.json'), "Regenerate the Portal template with az bicep build --file infra/private.bicep --outfile infra/azuredeploy.json"
+          assert load('infra/azuredeploy.json')['parameters']['resendApiKey']['type'].lower() == 'securestring'
+          PY
       - name: Build and smoke test the container
         run: |
           docker build -t daydropcal:ci .

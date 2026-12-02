@@ -55,18 +55,23 @@ registry=""
 image=$(python3 - <<'PY'
 import json, urllib.request, re
 try:
+    with open('infra/azuredeploy.json') as template:
+        pinned = json.load(template)['parameters']['image']['defaultValue']
+    expected = pinned.split('@', 1)[1]
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', expected):
+        raise ValueError('Invalid release digest')
     token_url = 'https://ghcr.io/token?scope=repository:harder-labs/daydropcal:pull'
     with urllib.request.urlopen(token_url, timeout=10) as response:
         token = json.load(response)['token']
     request = urllib.request.Request(
-        'https://ghcr.io/v2/harder-labs/daydropcal/manifests/v0.1.0',
+        'https://ghcr.io/v2/harder-labs/daydropcal/manifests/' + expected,
         headers={'Authorization': 'Bearer ' + token,
                  'Accept': 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'})
     with urllib.request.urlopen(request, timeout=10) as response:
         digest = response.headers.get('Docker-Content-Digest', '')
-    if re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
-        print('ghcr.io/harder-labs/daydropcal@' + digest)
-except (OSError, ValueError, KeyError):
+    if digest == expected:
+        print(pinned)
+except (OSError, ValueError, KeyError, IndexError):
     pass
 PY
 )
@@ -134,7 +139,7 @@ with open(path, 'w') as file:
 PY
 unset DDC_SETUP_KEY
 echo "Provisioning private storage, identity, and Container App..."
-azure deployment group create -g "$group" -n daydropcal-install --template-file infra/private.bicep --parameters "@$work/parameters.json" -o none
+azure deployment group create -g "$group" -n daydropcal-install --template-file infra/azuredeploy.json --parameters "@$work/parameters.json" -o none
 rm -f "$work/parameters.json"
 hostname=$(azure deployment group show -g "$group" -n daydropcal-install --query properties.outputs.defaultHostname.value -o tsv)
 echo "Waiting for the calendar to be ready (role assignments can take a few minutes)..."

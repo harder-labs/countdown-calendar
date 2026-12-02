@@ -3,12 +3,19 @@
 @maxLength(24)
 param name string = 'daydropcal-${uniqueString(resourceGroup().id)}'
 param location string = resourceGroup().location
-param image string
+@description('Pinned DayDropCal container image. The default requires anonymous GitHub Container Registry access.')
+param image string = 'ghcr.io/harder-labs/daydropcal@sha256:df82a36a7f348afe0ce3697521d52f32a5713bb66a4d39ee4d3ee950adeb431e'
 @description('Optional name of an existing ACR in this resource group. Leave empty for a public image.')
 param registryName string = ''
-param year int
+@description('Calendar year.')
+@minValue(2000)
+@maxValue(2099)
+param year int = int(utcNow('yyyy'))
+@description('Your administrator email address.')
 param adminEmail string
+@description('Verified Resend From address, e.g. Family Countdown <calendar@notify.example.com>.')
 param sender string
+@description('Resend sending-only API key. This is a secure parameter.')
 @secure()
 param resendApiKey string
 @description('Empty uses the generated HTTPS hostname.')
