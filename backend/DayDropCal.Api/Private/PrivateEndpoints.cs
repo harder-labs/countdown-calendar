@@ -97,17 +97,17 @@ public static class PrivateEndpoints
             return Results.Accepted();
         });
         recipient.MapPost("/years/{year:int}/days/{day:int}/gifts/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
-            WithDay(year, day, c, async d => Results.Ok(await calendars.SendGift(d, id, c.RequestAborted))));
+            WithMutableDay(year, day, c, async d => Results.Ok(await calendars.SendGift(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}", (int year, int day, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.ReadDay(d, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/open", async (int year, int day, EmptyRequest? _, HttpContext c) =>
             Results.Ok(await calendars.Open(Current(c), year, day, c.RequestAborted)));
         recipient.MapPost("/years/{year:int}/days/{day:int}/challenges/{id}/attempts", (int year, int day, string id, AttemptRequest request, HttpContext c) =>
-            WithDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
+            WithMutableDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/videos/{id}/started", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
-            WithDay(year, day, c, async d => Results.Ok(await calendars.VideoStarted(d, id, c.RequestAborted))));
+            WithMutableDay(year, day, c, async d => Results.Ok(await calendars.VideoStarted(d, id, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/emails/{id}/send", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>
-            WithDay(year, day, c, async d => Results.Ok(await calendars.SendEmail(d, id, c.RequestAborted))));
+            WithMutableDay(year, day, c, async d => Results.Ok(await calendars.SendEmail(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}/blocks/{id}/media/{index:int}", (int year, int day, string id, int index, HttpContext c) =>
             WithDay(year, day, c, async d => PhotoResult(await calendars.Photo(d, id, index, c.RequestAborted))));
 
@@ -197,6 +197,9 @@ public static class PrivateEndpoints
         admin.MapPost("/media", (Func<HttpContext, Task<IResult>>)(async c =>
             Results.Ok(new { mediaId = await media.Upload(c.Request, c.RequestAborted) })));
         admin.MapGet("/media/{id}", async (string id, HttpContext c) => PhotoResult(await media.Read(id, c.RequestAborted)));
+
+        Task<IResult> WithMutableDay(int year, int day, HttpContext context, Func<PrivateDayContext, Task<IResult>> action) =>
+            content.WithPublicationLock(() => WithDay(year, day, context, action), context.RequestAborted);
 
         async Task<IResult> WithDay(int year, int day, HttpContext context, Func<PrivateDayContext, Task<IResult>> action)
         {

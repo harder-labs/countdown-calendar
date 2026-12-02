@@ -116,11 +116,8 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return await Project(day, progress, ct);
     }
 
-    public async Task<PrivateCalendarDay> Open(Account account, int year, int dayNumber, CancellationToken ct)
-    {
-        // Resolve the current publication and record opening under the same
-        // lock used by Publish. Email dispatch must not hold that lock.
-        var day = await content.WithPublicationLock(async () =>
+    public Task<PrivateCalendarDay> Open(Account account, int year, int dayNumber, CancellationToken ct) =>
+        content.WithPublicationLock(async () =>
         {
             if (year != options.Year || dayNumber is < 1 or > 24)
                 throw new CalendarRuleException("This door does not exist.", 404);
@@ -137,11 +134,9 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
                 current.FirstOpenedAt = time.GetUtcNow();
                 return (current, true);
             }, ct);
-            return currentDay;
+            if (currentDay.Account.AutomaticEmail) await DispatchEligible(currentDay, null, ct);
+            return await ReadDay(currentDay, ct);
         }, ct);
-        if (day.Account.AutomaticEmail) await DispatchEligible(day, null, ct);
-        return await ReadDay(day, ct);
-    }
 
     public async Task<object> Attempt(PrivateDayContext day, string id, AttemptRequest request, CancellationToken ct)
     {
@@ -196,9 +191,13 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         foreach (var key in await blobs.Keys("state", prefix, ct))
         {
             if (!int.TryParse(Path.GetFileNameWithoutExtension(key), out var day) || !Available(account, options.Year, day)) continue;
-            var context = DayFromPublication(account, options.Year, day, publication);
-            if (context is not null && context.Definition.Blocks.Any(b=>b is EmailDefinition))
-                await DispatchEligible(context, null, ct, retryOnly: !account.AutomaticEmail);
+            await content.WithPublicationLock(async () =>
+            {
+                var context = await Day(account, options.Year, day, ct);
+                if (context is not null && context.Definition.Blocks.Any(b=>b is EmailDefinition))
+                    await DispatchEligible(context, null, ct, retryOnly: !account.AutomaticEmail);
+                return true;
+            }, ct);
         }
     }
 

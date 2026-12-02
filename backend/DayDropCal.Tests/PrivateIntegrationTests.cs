@@ -257,14 +257,17 @@ public sealed class PrivateIntegrationTests
             var restoredPublication = await Json(await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision = availablePublish.GetProperty("publishedRevision").GetString() }));
             publishedRevision = restoredPublication.GetProperty("publishedRevision").GetString();
             Assert.Equal(HttpStatusCode.OK, (await Post(alice, "/api/years/2026/days/1/open", new { })).StatusCode);
-            var frozenDays = season.Calendars[0].Days.ToDictionary();
-            frozenDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "Do not overwrite")]);
-            var frozenEdit = edited with { Calendars = [edited.Calendars[0] with { Days = frozenDays }, edited.Calendars[1]] };
-            var invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(frozenEdit, gifts), revision }));
-            var invalidRevision = invalid.GetProperty("revision").GetString();
-            Assert.Contains(1, invalid.GetProperty("frozenDays").GetProperty(aId).EnumerateArray().Select(n=>n.GetInt32()));
-            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
-            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = invalidRevision }));
+            var openedDays = season.Calendars[0].Days.ToDictionary();
+            openedDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "Corrected after opening")]);
+            var openedEdit = edited with { Calendars = [edited.Calendars[0] with { Days = openedDays }, edited.Calendars[1]] };
+            var editedDraft = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(openedEdit, gifts), revision }));
+            var openedRevision = editedDraft.GetProperty("revision").GetString();
+            Assert.Empty(editedDraft.GetProperty("frozenDays").GetProperty(aId).EnumerateArray());
+            var editedPublication = await Json(await Post(admin, "/api/admin/season/publish", new { revision = openedRevision, publishedRevision }));
+            Assert.Contains("Corrected after opening", await alice.GetStringAsync("/api/years/2026/days/1", ct));
+            Assert.Equal("opened", (await Json(await alice.GetAsync("/api/years/2026/days/1", ct))).GetProperty("state").GetString());
+            publishedRevision = editedPublication.GetProperty("publishedRevision").GetString();
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = openedRevision }));
             revision = saved.GetProperty("revision").GetString();
             var compactPublish = await Json(await Post(admin, "/api/admin/season/publish?metadataOnly=true", new { revision, publishedRevision }));
             Assert.False(compactPublish.TryGetProperty("content", out _));
@@ -421,6 +424,24 @@ public sealed class PrivateIntegrationTests
             var combined = Assert.Single((await Json(await admin.GetAsync(pollResults, ct))).EnumerateArray());
             Assert.Equal(new[] { 0, 1 }, combined.GetProperty("responses").EnumerateArray().Select(r => r.GetProperty("choiceIndex").GetInt32()).Order().ToArray());
             Assert.Equal(new[] { "Alice", "Carol" }, combined.GetProperty("responses").EnumerateArray().Select(r => r.GetProperty("displayName").GetString()).Order().ToArray());
+
+            // Correct a message and add a surprise after a recipient has
+            // answered a poll, started a video and received a gift/email.
+            var editSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var currentPublication = (await content.Published(ct))!.Content;
+            var currentDoor = currentPublication.Season.Calendars.Single(c => c.RecipientId == aId).Days[new DateOnly(2026, 12, 3)];
+            var amendedDoor = new DayDefinition([..currentDoor.Blocks, new MessageDefinition("new-note", null, "A late addition")]);
+            var openedPatch = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(editSnapshot.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 3, amendedDoor)], new())));
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision = openedPatch.GetProperty("revision").GetString(), publishedRevision = editSnapshot.GetProperty("publishedRevision").GetString() })).StatusCode);
+            var reopened = await Json(await Post(alice, day + "/open", new { }));
+            Assert.Contains("A late addition", reopened.GetRawText());
+            Assert.Contains("ALICE-FICTIONAL", reopened.GetRawText());
+            Assert.Equal("cocoa", reopened.GetProperty("blocks").EnumerateArray().Single(b => b.GetProperty("id").GetString() == "poll").GetProperty("selectedChoice").GetString());
+            var beforeBadEdit = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var changedPoll = new DayDefinition(amendedDoor.Blocks.Select(b => b is PollDefinition p ? p with { Prompt = "A different question" } : b).ToArray());
+            var rejected = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(beforeBadEdit.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 3, changedPoll)], new())));
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = rejected.GetProperty("revision").GetString(), publishedRevision = beforeBadEdit.GetProperty("publishedRevision").GetString() })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(rejected.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 3, amendedDoor)], new()))).StatusCode);
 
             var ownerSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
             var ownerRevision = ownerSnapshot.GetProperty("revision").GetString();

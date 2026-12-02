@@ -124,7 +124,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
 
     // Opening and publishing share this short local critical section, so a
     // recipient opens either the old published door or the new one, never a
-    // stale definition while the publisher is checking which doors are opened.
+    // stale definition while the publisher checks saved interactions.
     public async Task<T> WithPublicationLock<T>(Func<Task<T>> action, CancellationToken ct)
     {
         await editLock.WaitAsync(ct);
@@ -144,7 +144,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         var published = await Published(ct);
         var draft = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         var content = draft?.Value ?? published?.Content ?? new(new Season(1, options.Year, []), new());
-        return new(content, draft?.ETag.ToString(), published?.Revision, await FrozenDays(published, ct));
+        return new(content, draft?.ETag.ToString(), published?.Revision, EditableDays(published));
     }
 
     public async Task<DraftSnapshot> Save(SaveDraftRequest request, CancellationToken ct)
@@ -168,7 +168,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         }
         var revision = await blobs.WriteVersion("content", draftKey, request.Content, existing?.ETag, ct) ?? throw new StorageConflictException();
         var published = await Published(ct);
-        return new(request.Content, revision.ToString(), published?.Revision, await FrozenDays(published, ct));
+        return new(request.Content, revision.ToString(), published?.Revision, EditableDays(published));
     }
 
     // Keep Blob storage and the full draft format unchanged; only send edited
@@ -214,7 +214,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         var revision = await blobs.WriteVersion("content", draftKey, edited, existing?.ETag, ct) ?? throw new StorageConflictException();
         // Return only metadata tied to the exact write, never a later writer's revision.
         published = await Published(ct);
-        return new(revision.ToString(), published?.Revision, await FrozenDays(published, ct));
+        return new(revision.ToString(), published?.Revision, EditableDays(published));
     }
 
     public async Task<DraftSnapshot> Publish(PublishDraftRequest request, CancellationToken ct)
@@ -231,15 +231,14 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         var previous = await Published(ct);
         if (previous?.Revision != request.PublishedRevision) throw new StorageConflictException();
         await ValidatePublication(draft.Value, ct);
-        var frozen = await FrozenDays(previous, ct);
-        if (previous is not null) EnforceFrozen(previous.Content, draft.Value, frozen);
+        if (previous is not null) await ProtectProgress(previous.Content, draft.Value, ct);
         // A newer draft save may occur while validating; don't publish an older saved revision.
         var latest = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         if (latest?.ETag != draft.ETag) throw new StorageConflictException();
         var revision = await blobs.WriteVersion("content", publicationKey, draft.Value, previous?.ETag, ct) ?? throw new StorageConflictException();
         var published = new PublishedSnapshot(draft.Value, revision.ToString(), revision);
         publicationCache = new(draft.Value, revision);
-        return new(draft.Value, draft.ETag.ToString(), published.Revision, await FrozenDays(published, ct));
+        return new(draft.Value, draft.ETag.ToString(), published.Revision, EditableDays(published));
     }
 
     public async Task<PrivateCalendarDay?> Preview(PreviewRequest input, CancellationToken ct)
@@ -349,41 +348,54 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             if (!await media.Exists(id, ct)) throw new CalendarRuleException("A referenced photo has not been uploaded.");
     }
 
-    private async Task<Dictionary<string, int[]>> FrozenDays(PublishedSnapshot? previous, CancellationToken ct)
-    {
-        var result = new Dictionary<string, int[]>();
-        if (previous is null) return result;
-        var recipients = (await accounts.List(ct)).ToDictionary(a => a.Id);
-        foreach (var calendar in previous.Content.Season.Calendars)
-        {
-            if (!recipients.TryGetValue(calendar.RecipientId, out var account))
-            {
-                result[calendar.RecipientId] = Enumerable.Range(1, 24).ToArray();
-                continue;
-            }
-            // Availability alone does not make a door immutable. It's the
-            // recipient's first open (or a practice calendar's current progress)
-            // that protects its published definition and gift assignments.
-            var prefix = $"progress/{account.Id}/{options.Year}/{account.ProgressVersion}/";
-            var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
-            result[calendar.RecipientId] = Enumerable.Range(1, 24).Where(day => keys.Contains(prefix + $"{day:D2}.json")).ToArray();
-        }
-        return result;
-    }
+    // Retain the metadata field for clients from earlier releases. Opening a
+    // door no longer freezes the whole day, and draft reads need no progress scan.
+    private static Dictionary<string, int[]> EditableDays(PublishedSnapshot? published) =>
+        published?.Content.Season.Calendars.ToDictionary(c => c.RecipientId, _ => Array.Empty<int>()) ?? new();
 
-    private void EnforceFrozen(SeasonPublication previous, SeasonPublication next, IReadOnlyDictionary<string, int[]> frozen)
+    private async Task ProtectProgress(SeasonPublication previous, SeasonPublication next, CancellationToken ct)
     {
-        foreach (var oldCalendar in previous.Season.Calendars)
-        foreach (var day in frozen.GetValueOrDefault(oldCalendar.RecipientId) ?? [])
+        foreach (var calendar in previous.Season.Calendars)
         {
-            var date = new DateOnly(options.Year, 12, day);
-            var before = oldCalendar.Days[date];
-            var after = next.Season.Calendars.SingleOrDefault(c => c.RecipientId == oldCalendar.RecipientId)?.Days.GetValueOrDefault(date);
-            if (after is null || JsonSerializer.Serialize(before, Json) != JsonSerializer.Serialize(after, Json))
-                throw new CalendarRuleException($"December {day} has already been opened and cannot be changed.");
-            foreach (var gift in before.Blocks.OfType<GiftDefinition>())
-                if (previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(gift.GiftRef))
-                    throw new CalendarRuleException($"A frozen gift on December {day} cannot be changed.");
+            var updated = next.Season.Calendars.FirstOrDefault(c => c.RecipientId == calendar.RecipientId);
+            var changes = calendar.Days.Where(pair =>
+            {
+                var after = updated?.Days.GetValueOrDefault(pair.Key);
+                return !Same(pair.Value, after) || pair.Value.Blocks.OfType<GiftDefinition>().Any(g =>
+                    previous.Gifts.GetValueOrDefault(g.GiftRef) != next.Gifts.GetValueOrDefault(g.GiftRef));
+            }).ToArray();
+            if (changes.Length == 0) continue;
+            var account = await accounts.FindRecipient(calendar.RecipientId, ct);
+            if (account is null) throw new CalendarRuleException("Cannot change a calendar whose recipient no longer exists.");
+            foreach (var (date, before) in changes)
+            {
+                var key = $"progress/{account.Id}/{options.Year}/{account.ProgressVersion}/{date.Day:D2}.json";
+                var progress = (await blobs.Read<DayProgress>("state", key, ct))?.Value;
+                if (progress?.FirstOpenedAt is null) continue;
+                var after = updated?.Days.GetValueOrDefault(date);
+                foreach (var block in before.Blocks)
+                {
+                    var replacement = after?.Blocks.FirstOrDefault(b => b.Id == block.Id);
+                    var interacted = progress.Challenges.ContainsKey(block.Id) || progress.StartedVideoBlocks.Contains(block.Id)
+                        || progress.SentEmailBlocks.Contains(block.Id);
+                    // An email might have been accepted before its saved progress
+                    // was updated. The delivery claim also protects that block.
+                    if (block is EmailDefinition && !interacted)
+                        interacted = await blobs.Read<EmailDelivery>("state", DeliveryCoordinator.Key(DeliveryCoordinator.Id("content", key + "/" + block.Id)), ct) is not null;
+                    if (interacted && !Same(block, replacement))
+                        throw new CalendarRuleException($"December {date.Day}: {account.DisplayName} has already interacted with a {block.GetType().Name.Replace("Definition", "").ToLowerInvariant()} item. Keep that item unchanged; you can edit the rest of the door.");
+                    if (block is GiftDefinition gift && DayRules.IsVisible(gift, progress)
+                        && (replacement is not GiftDefinition newGift || previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(newGift.GiftRef)))
+                        throw new CalendarRuleException($"December {date.Day}: {account.DisplayName} has already received access to a gift. Keep its gift code unchanged; you can edit the rest of the door.");
+                }
+                // Removed items may leave historical progress behind. Reusing
+                // their IDs for another action must not inherit that history.
+                if (after is not null && after.Blocks.Any(b => !before.Blocks.Any(old => old.Id == b.Id) &&
+                    (progress.Challenges.ContainsKey(b.Id) || progress.StartedVideoBlocks.Contains(b.Id) || progress.SentEmailBlocks.Contains(b.Id))))
+                    throw new CalendarRuleException($"December {date.Day}: use a new item rather than reusing an old item with saved progress.");
+            }
         }
+
+        static bool Same<T>(T before, T? after) => JsonSerializer.Serialize(before, Json) == JsonSerializer.Serialize(after, Json);
     }
 }
