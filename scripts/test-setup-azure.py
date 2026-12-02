@@ -11,7 +11,7 @@ FAKE_KEY = "re_test_not_a_real_key"
 DIGEST = "sha256:" + "a" * 64
 
 class InstallerTest(unittest.TestCase):
-    def run_installer(self, consent="y", public=True, fail_deploy=False, full_quota=False):
+    def run_installer(self, consent="y", public=True, fail_deploy=False, full_quota=False, reuse=False, fail_validation=False):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             log = path / "calls.jsonl"
@@ -24,6 +24,10 @@ with open(os.environ['CALL_LOG'], 'a') as out:
 command = args[:2]
 if command == ['account', 'show']:
     print('fake-subscription' if 'id' in args else 'Fake subscription')
+elif args[:3] == ['containerapp', 'env', 'list']:
+    print('1' if os.environ['REUSE_ENV'] == '1' else '0')
+elif args[:3] == ['containerapp', 'env', 'show']:
+    print('East US' if 'location' in args else '/subscriptions/fake/resourceGroups/existing/providers/Microsoft.App/managedEnvironments/shared')
 elif command == ['containerapp', 'list-usages']:
     print('1\\n1' if os.environ['FULL_QUOTA'] == '1' and 'eastus' in args else '0\\n1')
 elif command == ['provider', 'show']:
@@ -36,6 +40,9 @@ elif command == ['acr', 'repository']:
     print('sha256:' + 'a' * 64)
 elif command == ['acr', 'show']:
     print('fake.azurecr.io')
+elif args[:3] == ['deployment', 'group', 'validate']:
+    if os.environ['FAIL_VALIDATION'] == '1':
+        sys.exit(1)
 elif args[:3] == ['deployment', 'group', 'create']:
     p = pathlib.Path(args[args.index('--parameters') + 1][1:])
     assert p.stat().st_mode & 0o777 == 0o600
@@ -43,6 +50,9 @@ elif args[:3] == ['deployment', 'group', 'create']:
     assert params['resendApiKey']['value'] == 're_test_not_a_real_key'
     assert params['adminEmail']['value'] == 'admin@example.test'
     assert params['image']['value'].endswith('sha256:' + 'a' * 64)
+    if os.environ['REUSE_ENV'] == '1':
+        assert params['existingEnvironmentResourceId']['value'].endswith('/shared')
+        assert params['location']['value'] == 'eastus'
     if os.environ['FAIL_DEPLOY'] == '1':
         sys.exit(1)
 elif args[:3] == ['deployment', 'group', 'show']:
@@ -67,8 +77,8 @@ elif args[:3] == ['deployment', 'group', 'show']:
                 executable.chmod(0o755)
             env = dict(os.environ, PATH=str(path) + os.pathsep + os.environ["PATH"],
                        CALL_LOG=str(log), PUBLIC_IMAGE=str(int(public)), FAIL_DEPLOY=str(int(fail_deploy)),
-                       TMPDIR=str(path), FULL_QUOTA=str(int(full_quota)))
-            regions = "\ncentralus\n" if full_quota else "\n"
+                       TMPDIR=str(path), FULL_QUOTA=str(int(full_quota)), REUSE_ENV=str(int(reuse)), FAIL_VALIDATION=str(int(fail_validation)))
+            regions = "y\nexisting\nshared\n" if reuse else "\ncentralus\n" if full_quota else "\n"
             answers = f"\n{regions}2026\nadmin@example.test\ncalendar@example.test\n\n{consent}\n{FAKE_KEY}\n"
             result = subprocess.run(["bash", "scripts/setup-azure.sh"], cwd=ROOT, input=answers,
                                     text=True, env=env, capture_output=True, timeout=30)
@@ -81,7 +91,7 @@ elif args[:3] == ['deployment', 'group', 'show']:
         result, calls = self.run_installer(consent="n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("No resources created", result.stdout)
-        self.assertTrue(all(a[0] == "account" or a[:2] == ["containerapp", "list-usages"] for a in calls))
+        self.assertTrue(all(a[0] == "account" or a[0] == "containerapp" for a in calls))
 
     def test_public_release(self):
         result, calls = self.run_installer()
@@ -101,6 +111,18 @@ elif args[:3] == ['deployment', 'group', 'show']:
         self.assertIn("No free Container Apps environment quota in eastus", result.stdout)
         create = next(a for a in calls if a[:2] == ["group", "create"])
         self.assertIn("centralus", create)
+
+    def test_reuse_existing_environment(self):
+        result, calls = self.run_installer(reuse=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("existing apps and settings will not be changed", result.stdout)
+        self.assertFalse(any(a[:2] == ["containerapp", "list-usages"] for a in calls))
+
+    def test_validation_failure_before_build(self):
+        result, calls = self.run_installer(public=False, fail_validation=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Azure cannot provision", result.stdout)
+        self.assertFalse(any(a[0] == "acr" for a in calls))
 
     def test_failed_deploy(self):
         result, calls = self.run_installer(fail_deploy=True)

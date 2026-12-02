@@ -20,6 +20,15 @@ param sender string
 param resendApiKey string
 @description('Empty uses the generated HTTPS hostname.')
 param publicOrigin string = ''
+@description('Optional existing Container Apps environment resource ID in this subscription and region. Empty creates a dedicated environment.')
+param existingEnvironmentResourceId string = ''
+var useExistingEnvironment = !empty(existingEnvironmentResourceId)
+resource sharedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = if (useExistingEnvironment) {
+  scope: resourceGroup(useExistingEnvironment ? split(existingEnvironmentResourceId, '/')[4] : resourceGroup().name)
+  name: useExistingEnvironment ? split(existingEnvironmentResourceId, '/')[8] : '${name}-env'
+}
+var environmentId = useExistingEnvironment ? sharedEnvironment!.id : environment!.id
+var defaultDomain = useExistingEnvironment ? sharedEnvironment!.properties.defaultDomain : environment!.properties.defaultDomain
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: 'ddc${uniqueString(resourceGroup().id)}'
@@ -72,7 +81,7 @@ resource registryRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if 
   }
 }
 
-resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = if (!useExistingEnvironment) {
   name: '${name}-env'
   location: location
   properties: {
@@ -97,7 +106,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
     userAssignedIdentities: { '${identity.id}': {} }
   }
   properties: {
-    environmentId: environment.id
+    environmentId: environmentId
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
@@ -124,7 +133,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           }
           env: [
             { name: 'Calendar__Mode', value: 'Private' }
-            { name: 'Calendar__PublicOrigin', value: empty(publicOrigin) ? 'https://${name}.${environment.properties.defaultDomain}' : publicOrigin }
+            { name: 'Calendar__PublicOrigin', value: empty(publicOrigin) ? 'https://${name}.${defaultDomain}' : publicOrigin }
             { name: 'Calendar__TrustAzureIngress', value: 'true' }
             { name: 'Calendar__Year', value: string(year) }
             { name: 'Calendar__AdminEmail', value: adminEmail }

@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "12957774169068262803"
+      "templateHash": "3414166187323405483"
     }
   },
   "parameters": {
@@ -69,7 +69,18 @@
       "metadata": {
         "description": "Empty uses the generated HTTPS hostname."
       }
+    },
+    "existingEnvironmentResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional existing Container Apps environment resource ID in this subscription and region. Empty creates a dedicated environment."
+      }
     }
+  },
+  "variables": {
+    "useExistingEnvironment": "[not(empty(parameters('existingEnvironmentResourceId')))]",
+    "environmentId": "[if(variables('useExistingEnvironment'), extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, if(variables('useExistingEnvironment'), split(parameters('existingEnvironmentResourceId'), '/')[4], resourceGroup().name)), 'Microsoft.App/managedEnvironments', if(variables('useExistingEnvironment'), split(parameters('existingEnvironmentResourceId'), '/')[8], format('{0}-env', parameters('name')))), resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('name'))))]"
   },
   "resources": [
     {
@@ -155,6 +166,7 @@
       ]
     },
     {
+      "condition": "[not(variables('useExistingEnvironment'))]",
       "type": "Microsoft.App/managedEnvironments",
       "apiVersion": "2024-03-01",
       "name": "[format('{0}-env', parameters('name'))]",
@@ -183,7 +195,7 @@
         }
       },
       "properties": {
-        "environmentId": "[resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('name')))]",
+        "environmentId": "[variables('environmentId')]",
         "workloadProfileName": "Consumption",
         "configuration": {
           "activeRevisionsMode": "Single",
@@ -217,7 +229,7 @@
                 },
                 {
                   "name": "Calendar__PublicOrigin",
-                  "value": "[if(empty(parameters('publicOrigin')), format('https://{0}.{1}', parameters('name'), reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('name'))), '2024-03-01').defaultDomain), parameters('publicOrigin'))]"
+                  "value": "[if(empty(parameters('publicOrigin')), format('https://{0}.{1}', parameters('name'), if(variables('useExistingEnvironment'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, if(variables('useExistingEnvironment'), split(parameters('existingEnvironmentResourceId'), '/')[4], resourceGroup().name)), 'Microsoft.App/managedEnvironments', if(variables('useExistingEnvironment'), split(parameters('existingEnvironmentResourceId'), '/')[8], format('{0}-env', parameters('name')))), '2024-03-01').defaultDomain, reference(resourceId('Microsoft.App/managedEnvironments', format('{0}-env', parameters('name'))), '2024-03-01').defaultDomain)), parameters('publicOrigin'))]"
                 },
                 {
                   "name": "Calendar__TrustAzureIngress",

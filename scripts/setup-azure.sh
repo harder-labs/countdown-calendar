@@ -16,7 +16,23 @@ default_sub=$(az account show --query id -o tsv)
 read -rp "Subscription ID (Enter for current): " subscription
 subscription=${subscription:-$default_sub}
 az account show --subscription "$subscription" --query name -o tsv
-while true; do
+existing_environment=""
+# Some subscriptions limit the total number of Container Apps environments.
+# Reuse is optional; it creates a separate app and storage, not a shared calendar.
+if [[ $(az containerapp env list --subscription "$subscription" --query 'length(@)' -o tsv --only-show-errors 2>/dev/null || true) =~ ^[1-9][0-9]*$ ]]; then
+  echo "Your subscription already has a Container Apps environment. Azure may limit how many environments you can create."
+  read -rp "Use one of your existing environments for a separate new app? [y/N] " reuse
+  if [[ $reuse == y || $reuse == Y ]]; then
+    az containerapp env list --subscription "$subscription" --query '[].{Name:name,Group:resourceGroup,Region:location}' -o table
+    read -rp "Existing environment resource group: " env_group
+    read -rp "Existing environment name: " env_name
+    existing_environment=$(az containerapp env show --subscription "$subscription" -g "$env_group" -n "$env_name" --query id -o tsv)
+    location=$(az containerapp env show --subscription "$subscription" -g "$env_group" -n "$env_name" --query location -o tsv | tr '[:upper:]' '[:lower:]' | tr -d ' ')
+    [[ -n $existing_environment && $location =~ ^[a-z0-9]+$ ]] || { echo "Could not identify the environment."; exit 1; }
+    echo "The new instance will use the selected environment in $location; existing apps and settings will not be changed."
+  fi
+fi
+while [[ -z $existing_environment ]]; do
   read -rp "Azure region [eastus]: " location
   location=${location:-eastus}
   [[ $location =~ ^[a-z0-9]+$ ]] || { echo "Enter an Azure region name, such as eastus."; continue; }
@@ -121,6 +137,18 @@ done
 echo "Creating dedicated resource group..."
 azure group create -n "$group" -l "$location" -o none
 created=true
+echo "Checking Azure can provision the private instance before building or deploying..."
+# Use a fictional credential and public placeholder image for validation only.
+# It does not create resources or send email. This catches regional/global
+# quota and policy errors before paying for a container build.
+if ! azure deployment group validate -g "$group" --template-file infra/azuredeploy.json \
+  --parameters name="$app" location="$location" image=mcr.microsoft.com/dotnet/aspnet:10.0 year="$year" \
+  adminEmail=admin@example.test sender=calendar@example.test resendApiKey=re_validation_placeholder \
+  "existingEnvironmentResourceId=$existing_environment" -o none; then
+  echo "Azure cannot provision the requested environment or resources. Review the error above."
+  echo "If the subscription's environment quota is exhausted, reuse an existing environment or request a quota increase."
+  exit 1
+fi
 if [[ -n "$registry" ]]; then
   echo "Building application from committed source in Azure (this can take several minutes)..."
   azure acr create -g "$group" -n "$registry" -l "$location" --sku Basic --admin-enabled false --role-assignment-mode rbac -o none
@@ -137,10 +165,11 @@ fi
 # mktemp and umask protect this temporary file; EXIT removes it on success/failure.
 export DDC_SETUP_KEY="$key"
 unset key
-python3 - "$work/parameters.json" "$app" "$image" "$registry" "$year" "$admin" "$sender" <<'PY'
+python3 - "$work/parameters.json" "$app" "$image" "$registry" "$year" "$admin" "$sender" "$location" "$existing_environment" <<'PY'
 import json, os, sys
-path, app, image, registry, year, admin, sender = sys.argv[1:]
+path, app, image, registry, year, admin, sender, location, environment = sys.argv[1:]
 params = dict(name=app, image=image, registryName=registry, year=int(year),
+              location=location, existingEnvironmentResourceId=environment,
               adminEmail=admin, sender=sender, resendApiKey=os.environ['DDC_SETUP_KEY'])
 with open(path, 'w') as file:
     json.dump({'$schema': 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#',
