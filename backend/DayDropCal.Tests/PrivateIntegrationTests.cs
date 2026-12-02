@@ -240,18 +240,29 @@ public sealed class PrivateIntegrationTests
 
             Assert.Empty(Directory.GetFiles(mailbox, "content-*.json"));
             Assert.Null(await blobs.Read<DayProgress>("state", $"progress/{aId}/2026/0/03.json", ct));
+            // December 2 and 3 are already available, but have not been opened.
+            // The administrator can correct both their content and a gift code.
+            var changedGift = gifts["gift-" + aId] with { Code = "CHANGED-FICTIONAL" };
+            var availablePatch = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(revision, [],
+                [new DraftDayChange(aId, 2, new DayDefinition([new MessageDefinition("note", null, "Alice available correction")]))],
+                new() { ["gift-" + aId] = changedGift })));
+            Assert.DoesNotContain(2, availablePatch.GetProperty("frozenDays").GetProperty(aId).EnumerateArray().Select(n => n.GetInt32()));
+            var availableRevision = availablePatch.GetProperty("revision").GetString();
+            var availablePublish = await Json(await Post(admin, "/api/admin/season/publish", new { revision = availableRevision, publishedRevision }));
+            Assert.Contains("Alice available correction", await alice.GetStringAsync("/api/years/2026/days/2", ct));
+            Assert.Equal(changedGift, (await blobs.Read<SeasonPublication>("content", "2026/publication.json", ct))!.Value.Gifts["gift-" + aId]);
+            // Restore the original unopened content before continuing this fixture.
+            saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = availableRevision }));
+            revision = saved.GetProperty("revision").GetString();
+            var restoredPublication = await Json(await Post(admin, "/api/admin/season/publish", new { revision, publishedRevision = availablePublish.GetProperty("publishedRevision").GetString() }));
+            publishedRevision = restoredPublication.GetProperty("publishedRevision").GetString();
+            Assert.Equal(HttpStatusCode.OK, (await Post(alice, "/api/years/2026/days/1/open", new { })).StatusCode);
             var frozenDays = season.Calendars[0].Days.ToDictionary();
             frozenDays[new DateOnly(2026, 12, 1)] = new([new MessageDefinition("note", null, "Do not overwrite")]);
             var frozenEdit = edited with { Calendars = [edited.Calendars[0] with { Days = frozenDays }, edited.Calendars[1]] };
             var invalid = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(frozenEdit, gifts), revision }));
             var invalidRevision = invalid.GetProperty("revision").GetString();
-            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
-            var changedGifts = new Dictionary<string, GiftAssignment>(gifts) { ["gift-" + aId] = gifts["gift-" + aId] with { Code = "CHANGED-FICTIONAL" } };
-            // Restore the edited door and change only one gift assignment using the compact endpoint.
-            invalid = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(invalidRevision, [],
-                [new DraftDayChange(aId, 1, season.Calendars[0].Days[new DateOnly(2026, 12, 1)])],
-                new() { ["gift-" + aId] = changedGifts["gift-" + aId] })));
-            invalidRevision = invalid.GetProperty("revision").GetString();
+            Assert.Contains(1, invalid.GetProperty("frozenDays").GetProperty(aId).EnumerateArray().Select(n=>n.GetInt32()));
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = invalidRevision, publishedRevision })).StatusCode);
             saved = await Json(await Put(admin, "/api/admin/season/draft", new { content = new SeasonPublication(edited, gifts), revision = invalidRevision }));
             revision = saved.GetProperty("revision").GetString();
@@ -323,6 +334,14 @@ public sealed class PrivateIntegrationTests
             var giftSends = await Task.WhenAll(Post(alice, day + "/gifts/gift/send", new { }), Post(alice, day + "/gifts/gift/send", null));
             Assert.All(giftSends, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             Assert.Single(Directory.GetFiles(mailbox, "gift-*.json"));
+            var openedSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var badGiftPatch = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(
+                openedSnapshot.GetProperty("revision").GetString(), [], [], new() { ["gift-" + aId] = changedGift })));
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new {
+                revision = badGiftPatch.GetProperty("revision").GetString(), publishedRevision = openedSnapshot.GetProperty("publishedRevision").GetString()
+            })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(
+                badGiftPatch.GetProperty("revision").GetString(), [], [], new() { ["gift-" + aId] = gifts["gift-" + aId] }))).StatusCode);
 
             var coordinator = factory.Services.GetRequiredService<DeliveryCoordinator>();
             var retryId = DeliveryCoordinator.Id("test", "retry");

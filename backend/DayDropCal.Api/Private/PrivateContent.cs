@@ -122,6 +122,16 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         return new(current.Value, current.ETag.ToString(), current.ETag);
     }
 
+    // Opening and publishing share this short local critical section, so a
+    // recipient opens either the old published door or the new one, never a
+    // stale definition while the publisher is checking which doors are opened.
+    public async Task<T> WithPublicationLock<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        await editLock.WaitAsync(ct);
+        try { return await action(); }
+        finally { editLock.Release(); }
+    }
+
     public async Task<DraftVersions> Versions(CancellationToken ct)
     {
         var draft = blobs.Version("content", draftKey, ct);
@@ -351,18 +361,12 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
                 result[calendar.RecipientId] = Enumerable.Range(1, 24).ToArray();
                 continue;
             }
-            if (account.IsTest)
-            {
-                var prefix = $"progress/{account.Id}/{options.Year}/{account.ProgressVersion}/";
-                var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
-                result[account.Id] = Enumerable.Range(1, 24).Where(day => keys.Contains(prefix + $"{day:D2}.json")).ToArray();
-            }
-            else
-            {
-                // Freeze a live door just before midnight as well, avoiding publish/open races.
-                var date = Availability.LocalDate(time.GetUtcNow().AddMinutes(2), TimeZoneInfo.FindSystemTimeZoneById(account.TimeZone));
-                result[account.Id] = Enumerable.Range(1, 24).Where(day => new DateOnly(options.Year, 12, day) <= date && calendar.Days[new DateOnly(options.Year, 12, day)].Blocks.Count > 0).ToArray();
-            }
+            // Availability alone does not make a door immutable. It's the
+            // recipient's first open (or a practice calendar's current progress)
+            // that protects its published definition and gift assignments.
+            var prefix = $"progress/{account.Id}/{options.Year}/{account.ProgressVersion}/";
+            var keys = (await blobs.Keys("state", prefix, ct)).ToHashSet();
+            result[calendar.RecipientId] = Enumerable.Range(1, 24).Where(day => keys.Contains(prefix + $"{day:D2}.json")).ToArray();
         }
         return result;
     }
@@ -376,7 +380,7 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
             var before = oldCalendar.Days[date];
             var after = next.Season.Calendars.SingleOrDefault(c => c.RecipientId == oldCalendar.RecipientId)?.Days.GetValueOrDefault(date);
             if (after is null || JsonSerializer.Serialize(before, Json) != JsonSerializer.Serialize(after, Json))
-                throw new CalendarRuleException($"December {day} is frozen because it is available or has progress.");
+                throw new CalendarRuleException($"December {day} has already been opened and cannot be changed.");
             foreach (var gift in before.Blocks.OfType<GiftDefinition>())
                 if (previous.Gifts.GetValueOrDefault(gift.GiftRef) != next.Gifts.GetValueOrDefault(gift.GiftRef))
                     throw new CalendarRuleException($"A frozen gift on December {day} cannot be changed.");

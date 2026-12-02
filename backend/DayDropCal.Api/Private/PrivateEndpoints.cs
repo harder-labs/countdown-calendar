@@ -100,8 +100,8 @@ public static class PrivateEndpoints
             WithDay(year, day, c, async d => Results.Ok(await calendars.SendGift(d, id, c.RequestAborted))));
         recipient.MapGet("/years/{year:int}/days/{day:int}", (int year, int day, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.ReadDay(d, c.RequestAborted))));
-        recipient.MapPost("/years/{year:int}/days/{day:int}/open", (int year, int day, EmptyRequest? _, HttpContext c) =>
-            WithDay(year, day, c, async d => Results.Ok(await calendars.Open(d, c.RequestAborted))));
+        recipient.MapPost("/years/{year:int}/days/{day:int}/open", async (int year, int day, EmptyRequest? _, HttpContext c) =>
+            Results.Ok(await calendars.Open(Current(c), year, day, c.RequestAborted)));
         recipient.MapPost("/years/{year:int}/days/{day:int}/challenges/{id}/attempts", (int year, int day, string id, AttemptRequest request, HttpContext c) =>
             WithDay(year, day, c, async d => Results.Ok(await calendars.Attempt(d, id, request, c.RequestAborted))));
         recipient.MapPost("/years/{year:int}/days/{day:int}/videos/{id}/started", (int year, int day, string id, EmptyRequest? _, HttpContext c) =>

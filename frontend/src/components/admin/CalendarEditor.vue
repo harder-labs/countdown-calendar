@@ -221,7 +221,7 @@ async function save():Promise<boolean> {
   } finally{clearTimeout(timer);busy.value=false}
 }
 async function publish() {
-  if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Doors with published content that are already available, or opened practice doors, cannot be changed.')) return
+  if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. Available doors can still be edited until the recipient opens them. Opened doors are protected.')) return
   lastSaveRebased=false
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
   if(lastSaveRebased){lastSaveRebased=false;feedback.value='Draft merged. Review the shared draft, then click Publish calendars again.';return}
@@ -419,7 +419,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
       <p v-else-if="!selected" class="muted">Create a recipient in the Recipients tab first.</p>
       <template v-if="current">
         <p class="muted small">Start with just a few days. Fill the remaining doors and publish again before they open.</p><div class="editor-days" aria-label="Select calendar day"><button type="button" v-for="n in allDays" :key="n" :class="{selected:n===day}" :aria-pressed="n===day" :disabled="busy" @click="day=n">{{n}}<small>{{snapshot?.frozenDays[selected]?.includes(n)?'Read-only':current.days[date(n)]?.blocks.length?'Filled':'Empty'}}</small></button></div>
-        <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door can no longer be edited because it is already available or has been opened in a practice calendar.</p>
+        <h2>December {{day}}</h2><p v-if="frozen" class="hint">This door has already been opened. Its published surprises and progress are protected.</p>
         <fieldset class="editor-fieldset" :disabled="frozen || busy">
           <div class="editor-toolbar field-toolbar"><label class="input-label">Content type<select v-model="newType"><option v-for="t in types" :value="t.type">{{t.label}}</option></select></label><button type="button" class="primary" @click="add" :disabled="blocks.length>=40">Add item</button></div>
           <details class="clone-tools"><summary>Copy or repeat calendar content</summary><label class="input-label">From recipient<select v-model="cloneRecipient"><option v-for="a in recipients" :value="a.id">{{a.displayName}}</option></select></label><label class="input-label">From day<select v-model.number="cloneDay"><option v-for="n in allDays" :value="n">{{n}}</option></select></label><button class="secondary" type="button" @click="clone">Copy to this day</button><button class="secondary" type="button" @click="fillEmpty" :disabled="!blocks.length">Fill empty days from this day</button><button class="secondary" type="button" @click="cloneSeason" :disabled="cloneRecipient===selected">Copy all editable days</button><p class="muted small">Gift codes are never copied.</p></details>

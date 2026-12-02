@@ -68,14 +68,28 @@ public sealed class PrivateCalendars(BlobDocuments blobs, PrivateContent content
         return await Project(day, progress, ct);
     }
 
-    public async Task<PrivateCalendarDay> Open(PrivateDayContext day, CancellationToken ct)
+    public async Task<PrivateCalendarDay> Open(Account account, int year, int dayNumber, CancellationToken ct)
     {
-        await blobs.Change<DayProgress, bool>("state", day.ProgressKey, current =>
+        // Resolve the current publication and record opening under the same
+        // lock used by Publish. Email dispatch must not hold that lock.
+        var day = await content.WithPublicationLock(async () =>
         {
-            if (current?.FirstOpenedAt is not null) return (null, true);
-            current ??= new();
-            current.FirstOpenedAt = time.GetUtcNow();
-            return (current, true);
+            if (year != options.Year || dayNumber is < 1 or > 24)
+                throw new CalendarRuleException("This door does not exist.", 404);
+            if (!Available(account, year, dayNumber))
+                throw new CalendarRuleException("This door is not available.", 423);
+            var currentDay = await Day(account, year, dayNumber, ct)
+                ?? throw new CalendarRuleException("This calendar does not exist.", 404);
+            if (currentDay.Definition.Blocks.Count == 0)
+                throw new CalendarRuleException("Your surprise is not quite ready. Please check back soon.", 423);
+            await blobs.Change<DayProgress, bool>("state", currentDay.ProgressKey, current =>
+            {
+                if (current?.FirstOpenedAt is not null) return (null, true);
+                current ??= new();
+                current.FirstOpenedAt = time.GetUtcNow();
+                return (current, true);
+            }, ct);
+            return currentDay;
         }, ct);
         if (day.Account.AutomaticEmail) await DispatchEligible(day, null, ct);
         return await ReadDay(day, ct);

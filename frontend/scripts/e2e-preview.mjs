@@ -1055,7 +1055,7 @@ async function testStudio(admin, page, approvedRevision) {
   log('Studio media: native playback, Spotify autoplay request, gated reveal and photo verified.')
   await session.context.close()
   await page.getByRole('button',{name:'Reload draft',exact:true}).click()
-  await page.getByText('This door can no longer be edited because it is already available or has been opened in a practice calendar.').waitFor()
+  await page.getByText('This door has already been opened. Its published surprises and progress are protected.').waitFor()
   await page.getByRole('button',{name:'Preview mailbox'}).click()
   await page.getByRole('heading',{name:'Fictional preview mailbox'}).waitFor()
   await page.getByRole('heading',{name:'Studio gated email',exact:true}).first().waitFor()
