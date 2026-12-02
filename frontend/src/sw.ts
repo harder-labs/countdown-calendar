@@ -19,9 +19,9 @@ const appShell = createHandlerBoundToURL('/index.html')
 registerRoute(new NavigationRoute(async options => {
   try { return await fetch(options.request) }
   catch { return await appShell(options) }
-}, { allowlist: [/^\/(?:\?.*)?$/] }))
+}, { allowlist: [/^\/(?:\?.*)?$/, /^\/(?:login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/] }))
 registerRoute(new NavigationRoute(appShell, {
-  allowlist: [/^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:demo|settings|login|auth\/confirm|admin(?:\/login)?)(?:\?.*)?$/]
+  allowlist: [/^\/years\/\d{4}(?:\/days\/\d{1,2})?(?:\?.*)?$/, /^\/(?:demo|settings)(?:\?.*)?$/]
 }))
 
 self.addEventListener('push', event => {

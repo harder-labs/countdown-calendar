@@ -335,6 +335,12 @@
               },
               {
                 "$ref": "#/$defs/reveal"
+              },
+              {
+                "$ref": "#/$defs/video"
+              },
+              {
+                "$ref": "#/$defs/spotify"
               }
             ]
           }
@@ -505,6 +511,70 @@
         },
         "text": {
           "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "url",
+        "label"
+      ],
+      "properties": {
+        "type": {
+          "const": "video"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "format": "uri",
+          "maxLength": 2000
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "maxLength": 200,
+          "type": "string"
+        }
+      }
+    },
+    "spotify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "url",
+        "label"
+      ],
+      "properties": {
+        "type": {
+          "const": "spotify"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "requires": {
+          "$ref": "#/$defs/requires"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "format": "uri",
+          "maxLength": 2000
+        },
+        "label": {
+          "$ref": "#/$defs/text",
+          "maxLength": 200,
+          "type": "string"
         }
       }
     }

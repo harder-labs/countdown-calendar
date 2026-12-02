@@ -10,7 +10,7 @@ const updateSW = inject<() => void>('updateSW', () => {})
       <RouterLink to="/settings" class="settings" aria-label="Settings and installation">⚙ <span>Settings</span></RouterLink>
     </header>
     <div v-if="updateAvailable" class="notice" role="status">An update is ready. Finish your activity, then <button class="primary" @click="updateSW?.()">Update calendar</button></div>
-    <main id="main"><RouterView :key="$route.fullPath" /></main>
+    <main id="main" tabindex="-1"><RouterView :key="$route.fullPath" /></main>
     <footer>Made for moments that matter. <span>✦</span> <a href="https://github.com/harder-labs/daydropcal">Open source</a></footer>
   </div>
 </template>

@@ -84,6 +84,7 @@ p {
   margin:0 0 .6rem;
 }
 
+#main:focus { outline:none; }
 .shell {
   max-width:850px;
   margin:auto;
@@ -121,6 +122,8 @@ p {
 
 .settings {
   min-height:44px;
+  min-width:44px;
+  justify-content:center;
   display:flex;
   align-items:center;
   gap:6px;
@@ -495,6 +498,7 @@ a.door:hover {
 .notice .primary {
   margin-left:8px;
 }
+.challenge-feedback { color:#873c39; font-weight:650; margin:8px 0; }
 
 .block:focus {
   outline:3px solid var(--gold);
@@ -548,6 +552,7 @@ footer span {
   .doors {
     grid-template-columns:repeat(3,minmax(0,1fr));
   }
+  .settings { font-size:1.15rem; }
   .settings span {
     display:none;
   }
@@ -674,7 +679,7 @@ footer span {
 
 /* Public guides and fictional product demonstrations. */
 .public-nav { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin:18px 0; }
-.public-nav a { color:var(--cream); text-decoration:none; font-size:.88rem; padding:7px 0; border-bottom:2px solid transparent; }
+.public-nav a { display:inline-flex; align-items:center; min-height:44px; color:var(--cream); text-decoration:none; font-size:.88rem; padding:7px 0; border-bottom:2px solid transparent; }
 .public-nav a:hover,.public-nav a.router-link-exact-active { color:var(--gold); border-bottom-color:var(--gold); }
 .brochure-illustration img { display:block; width:min(100%,370px); height:auto; border-radius:18px; box-shadow:0 12px 36px #071d1a55; }
 .brochure-showcase { margin:50px 0 35px; }
@@ -703,3 +708,17 @@ footer span {
 .guide-content td,.guide-content th { border:1px solid #b8c5af; text-align:left; padding:9px; }
 .guide-content th { background:#e9ddc3; }
 @media(max-width:650px) { .guide-cards { grid-template-columns:1fr; } .public-nav { gap:6px 12px; } }
+
+/* External players never load until a recipient explicitly requests playback. */
+.embedded-media { min-width:0; container-type:inline-size; }
+.embedded-media .player-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.media-external { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
+.media-player { margin-top:12px; width:100%; }
+.video-frame,.native-video { display:block; width:100%; aspect-ratio:16/9; border:0; border-radius:10px; background:#102f2d; }
+.video-frame { min-height:200px; }
+.spotify-frame { display:block; width:100%; height:152px; border:0; border-radius:12px; }
+.spotify-narrow { display:none; }
+@container (max-width:279px) {
+  .spotify-media .media-load, .spotify-media .media-player { display:none; }
+  .spotify-narrow { display:block; }
+}

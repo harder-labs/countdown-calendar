@@ -78,6 +78,8 @@ async function checkPhotos(page, blockId, count) {
 async function testDemo() {
   if (!demo) return
   const context = await browser.newContext()
+  await context.route('https://www.youtube-nocookie.com/embed/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fictional video player</title>'}))
+  await context.route('https://open.spotify.com/embed/track/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fictional song player</title>'}))
   const page = await context.newPage()
   track(page)
   const openBodies = []
@@ -112,6 +114,12 @@ async function testDemo() {
   await page.goto(demo)
   await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
   await page.getByRole('heading', { name: 'A little joy. Every day.' }).waitFor()
+  const originalViewport=page.viewportSize()
+  await page.setViewportSize({width:320,height:720})
+  const gear=await page.getByRole('link',{name:'Settings and installation'}).boundingBox()
+  assert.ok(gear.width>=44 && gear.height>=44,'Mobile settings must have a usable tap target')
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320)
+  await page.setViewportSize(originalViewport)
   const animations = page.locator('.demo-animation')
   assert.equal(await animations.count(), 2)
   for (const animation of await animations.all()) {
@@ -124,7 +132,7 @@ async function testDemo() {
     await page.goto(url(demo, '/' + path))
     await page.locator('#app[data-hydrated]').waitFor({state:'attached'})
     await page.getByRole('heading', { name: heading, exact: true }).waitFor()
-    if (path === 'content-types') assert.equal(await page.locator('.guide-content img').count(), 10)
+    if (path === 'content-types') assert.equal(await page.locator('.guide-content img').count(), 12)
     for (const img of await page.locator('.guide-content img').all()) {
       await img.scrollIntoViewIfNeeded()
       await img.evaluate(img => img.decode())
@@ -161,10 +169,24 @@ async function testDemo() {
   for (const day of [2, 1, 4, 3, 5, 6, 7, 8, 9, 10, 11, 12]) {
     await page.getByRole('link', { name: `December ${day}, available` }).click()
     await page.locator('article[id^="block-"]').first().waitFor()
-    if (day === 2) await checkPhotos(page,'cocoa-photo',1)
+    if (day === 2) {
+      await checkPhotos(page,'cocoa-photo',1)
+      const video=page.locator('#block-flower-video')
+      assert.equal(await video.locator('video').count(),0)
+      await video.getByRole('button',{name:'Load video player'}).click()
+      await video.locator('video[controls]').waitFor()
+      assert.ok((await video.locator('video').getAttribute('src')).endsWith('flower.mp4'))
+      await video.getByRole('button',{name:'Close player'}).click()
+      assert.equal(await video.locator('video').count(),0)
+    }
     else if (day === 3) {
       await page.locator('#block-winter-choice').getByRole('radio').first().check()
       await page.locator('#block-winter-choice').getByRole('button', { name: 'Submit answer' }).click()
+      const riddle=page.locator('#block-riddle')
+      await riddle.getByRole('textbox').fill('not snow')
+      await riddle.getByRole('button',{name:'Submit answer'}).click()
+      await riddle.getByText('Not quite! Give it another try.',{exact:true}).waitFor()
+      assert.ok((await page.title()).includes('December 3'))
       await page.locator('#block-riddle').getByRole('textbox').fill('Snowflkae!')
       await page.locator('#block-riddle').getByRole('button', { name: 'Submit answer' }).click()
       await page.locator('#block-surprise').waitFor()
@@ -208,6 +230,12 @@ async function testDemo() {
       await page.locator('#block-movie-card').getByText('DEMO-MOVIE-NIGHT').waitFor()
       await page.locator('#block-movie-card').getByRole('button',{name:'Simulate emailing my gift'}).click()
       await page.locator('#block-movie-card').getByText('Demo gift email simulated. No real email was sent.').waitFor()
+      const video=page.locator('#block-youtube-video')
+      assert.equal(await video.locator('iframe').count(),0)
+      await video.getByRole('button',{name:'Load video player'}).click()
+      await video.locator('iframe').waitFor()
+      assert.equal(await video.locator('iframe').getAttribute('src'),'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE')
+      await video.getByRole('button',{name:'Close player'}).click()
     } else if (day === 11) {
       assert.equal(await page.locator('#block-hidden-gift-location').count(),0)
       await page.locator('#block-hidden-gift-riddle').getByRole('textbox').fill('bookcase')
@@ -221,6 +249,12 @@ async function testDemo() {
       await page.locator('#block-cozy-trivia').getByRole('radio',{name:'Sugar'}).check()
       await page.locator('#block-cozy-trivia').getByRole('button',{name:'Submit answer'}).click()
       await page.locator('#block-cozy-card').getByText('DEMO-COZY-NIGHT').waitFor()
+      const song=page.locator('#block-cozy-song')
+      assert.equal(await song.locator('iframe').count(),0)
+      await song.getByRole('button',{name:'Load Spotify player'}).click()
+      await song.locator('iframe').waitFor()
+      assert.equal(await song.locator('iframe').getAttribute('src'),'https://open.spotify.com/embed/track/0Lr4kGOYn9l83EjuK6cZFQ')
+      await song.getByRole('button',{name:'Close player'}).click()
     }
     assert.equal(await page.getByRole('alert').count(), 0, `Demo day ${day}`)
     await page.getByRole('link', { name: 'All doors' }).click()
@@ -244,6 +278,17 @@ async function testDemo() {
   }
   assert.ok(openBodies.length >= 12)
   assert.ok(openBodies.every(body => !body), 'Door-opening commands should not send an unnecessary JSON body')
+  await page.goto(url(demo,'/years/2026/days/13'))
+  await page.getByRole('alert').waitFor()
+  assert.match(await page.getByRole('alert').innerText(),/This door is locked right now/)
+  assert.equal(await page.getByRole('button',{name:'Try again'}).count(),0)
+  await page.getByRole('alert').getByRole('link',{name:'Back to calendar'}).click()
+  await page.locator('.doors').waitFor()
+  for(const path of ['/admin','/admin/login','/login','/auth/confirm']){
+    await page.goto(url(demo,path))
+    await page.waitForURL('**/demo')
+    await page.locator('.doors').waitFor()
+  }
   await context.close()
   log('Public demo: all twelve available doors, twelve locked, slideshows, gated photos, polls, riddles, tracking/gift email simulations, gift codes, reset and service worker passed.')
 }

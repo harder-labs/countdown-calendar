@@ -227,7 +227,7 @@ Items appear in the displayed order. **Show after** appears only when you have a
 
 ![The calendar studio with fictional content](frontend/public/guide-assets/admin-studio.webp)
 
-See [all ten content types, settings and examples](https://daydropcal.com/content-types).
+See [all twelve content types, settings and examples](https://daydropcal.com/content-types).
 
 ### 4. Preview, save, and publish
 
@@ -285,6 +285,18 @@ Give a link a friendly label and an HTTPS website address. Use it to share a pla
 
 ![A link to the open-source project](frontend/public/guide-assets/type-link.webp)
 
+### Video
+
+Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
+
+![A fictional video surprise with a load-player button](frontend/public/guide-assets/type-video.webp)
+
+### Spotify track
+
+Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify's player or open the song in Spotify. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
+
+![A fictional Spotify song surprise](frontend/public/guide-assets/type-spotify.webp)
+
 ### Trivia question
 
 Ask a question with two to ten choices and choose the correct answer. Set the maximum number of tries (1–20) and optional hints that appear after a chosen number of attempts. A correct answer unlocks dependent items. If tries run out, dependent items remain hidden, so use generous limits and hints for younger recipients.
@@ -338,7 +350,7 @@ Try these combinations in the [live demo](https://daydropcal.com/demo), or [crea
 
 ## Try the demo locally
 
-The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 12, 2026. Doors 1–12 can be opened; the later doors remain locked. Try day 4 for a simulated shipping email, day 5 for trivia and a non-redeemable sample gift, days 6 and 9 for photo slideshows followed by a poll or trivia, day 7 for a gated photo memory, and days 8–12 for fictional gift email, copyable codes, a hidden gift clue and a multi-step challenge. All photos are original AI-generated fictional scenes, and no actual email is sent or gift code can be redeemed. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero. Older demo sessions may also be evicted when the demo reaches capacity.
+The demo is entirely fictional, does not need any cloud credentials, and fixes its date at December 12, 2026. Doors 1–12 can be opened; the later doors remain locked. Try day 2 for an external video file, day 4 for a simulated shipping email, day 5 for trivia and a non-redeemable sample gift, days 6 and 9 for photo slideshows followed by a poll or trivia, day 7 for a gated photo memory, and days 8–12 for fictional gift email, copyable codes, a YouTube player, a hidden gift clue and a Spotify track gated by a multi-step challenge. All photos are original AI-generated fictional scenes, and no actual email is sent or gift code can be redeemed. Riddles tolerate capitalization, punctuation, accents, and small spelling mistakes (very short answers are matched exactly after normalization). Each browser has its own temporary progress, which can be reset in Settings. Progress expires after 24 hours or when the server restarts or scales to zero. Older demo sessions may also be evicted when the demo reaches capacity.
 
 ### Docker (one command)
 
@@ -418,7 +430,7 @@ Open [http://localhost:8082/admin/login](http://localhost:8082/admin/login) and 
 
 ### Calendar studio
 
-Choose a recipient and day and assemble ordered blocks using the visual editor. Add messages, photos, galleries, links, trivia, polls, riddles, gifts, emails and reveal headings. Formatting controls add rich text; the preview shows the rendered result. Drag or use the move buttons to reorder, select prior-block prerequisites, copy days or whole calendars, and fill empty days with reusable content. Gift codes must be assigned independently and are never copied. The dashboard resizes uploaded photos to JPEG in-browser, removing original metadata; private Blob media is served only to an authorized administrator or a recipient who can see that exact block on an available day.
+Choose a recipient and day and assemble ordered blocks using the visual editor. Add messages, photos, galleries, links, video, Spotify tracks, trivia, polls, riddles, gifts, emails and reveal headings. Formatting controls add rich text; the preview shows the rendered result. Drag or use the move buttons to reorder, select prior-block prerequisites, copy days or whole calendars, and fill empty days with reusable content. Gift codes must be assigned independently and are never copied. The dashboard resizes uploaded photos to JPEG in-browser, removing original metadata; private Blob media is served only to an authorized administrator or a recipient who can see that exact block on an available day.
 
 Save drafts without publishing (ordinary saves send only edited doors and changed gift assignments); preview gates using simulated completed challenges/email sends (no real messages or progress changes). Publish checks all authored items, references, gift ownership, uploaded media, draft/publication versions and frozen days. Empty days can be filled and published later. Previously available live days with published content and opened test days cannot be changed. A test calendar can be reset for further experiments. Private JSON import/export contains content and gift assignments, not image bytes; keep exports local/private and use the same media storage when importing.
 

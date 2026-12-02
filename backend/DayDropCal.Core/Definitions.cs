@@ -13,6 +13,8 @@ public sealed record Photo(string MediaId, string Alt, string? Caption = null);
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(MessageDefinition), "message")]
 [JsonDerivedType(typeof(LinkDefinition), "link")]
+[JsonDerivedType(typeof(VideoDefinition), "video")]
+[JsonDerivedType(typeof(SpotifyDefinition), "spotify")]
 [JsonDerivedType(typeof(TriviaDefinition), "trivia")]
 [JsonDerivedType(typeof(PollDefinition), "poll")]
 [JsonDerivedType(typeof(RiddleDefinition), "riddle")]
@@ -24,6 +26,8 @@ public sealed record Photo(string MediaId, string Alt, string? Caption = null);
 public abstract record BlockDefinition(string Id, string? Requires);
 public sealed record MessageDefinition(string Id, string? Requires, string Text, string? Format = null) : BlockDefinition(Id, Requires);
 public sealed record LinkDefinition(string Id, string? Requires, string Label, string Url) : BlockDefinition(Id, Requires);
+public sealed record VideoDefinition(string Id, string? Requires, string Label, string Url) : BlockDefinition(Id, Requires);
+public sealed record SpotifyDefinition(string Id, string? Requires, string Label, string Url) : BlockDefinition(Id, Requires);
 public abstract record ChallengeDefinition(string Id, string? Requires, string Prompt, int MaxAttempts, IReadOnlyList<Hint>? Hints) : BlockDefinition(Id, Requires);
 public sealed record TriviaDefinition(string Id, string? Requires, string Prompt, IReadOnlyList<Choice> Choices, string CorrectChoiceId, int MaxAttempts = 10, IReadOnlyList<Hint>? Hints = null) : ChallengeDefinition(Id, Requires, Prompt, MaxAttempts, Hints);
 public sealed record PollDefinition(string Id, string? Requires, string Prompt, IReadOnlyList<Choice> Choices) : BlockDefinition(Id, Requires);

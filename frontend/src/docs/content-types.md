@@ -26,6 +26,18 @@ Give a link a friendly label and an HTTPS website address. Use it to share a pla
 
 ![A link to the open-source project](/guide-assets/type-link.webp)
 
+## Video
+
+Give a video a title and paste a YouTube or Vimeo sharing link, or a direct HTTPS video file URL (such as an MP4 or WebM). DayDropCal displays a player on demand, plus a link to open the original. No file is uploaded to DayDropCal. The video must be available to the recipient and permitted to play on your calendar's hostname; the external service controls its own privacy settings. Avoid posting sensitive videos publicly. Example: a family greeting or a short clip revealed after a riddle.
+
+![A fictional video surprise with a load-player button](/guide-assets/type-video.webp)
+
+## Spotify track
+
+Give a song a title, then paste its Spotify share link (Share → Copy song link). The recipient can load Spotify's player or open the song in Spotify. Availability and playback length depend on Spotify, their region and account. No Spotify credentials are required to author a calendar. On very narrow screens the link remains available even when the embedded player cannot fit.
+
+![A fictional Spotify song surprise](/guide-assets/type-spotify.webp)
+
 ## Trivia question
 
 Ask a question with two to ten choices and choose the correct answer. Set the maximum number of tries (1–20) and optional hints that appear after a chosen number of attempts. A correct answer unlocks dependent items. If tries run out, dependent items remain hidden, so use generous limits and hints for younger recipients.

@@ -1,4 +1,4 @@
-import { createApp, createSSRApp, ref } from 'vue'
+import { createApp, createSSRApp, nextTick, ref } from 'vue'
 import { createWebHistory } from 'vue-router'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
@@ -39,7 +39,15 @@ async function start() {
   let updateSW: ReturnType<typeof registerSW> | undefined
   app.provide('updateAvailable', updateAvailable)
   app.provide('updateSW', () => { void updateSW?.(true) })
-  if (publicSite) router.afterEach(to => updateMetadata(to.path))
+  router.afterEach((to, from) => {
+    if (publicSite) updateMetadata(to.path)
+    if (!publicSite || !publicPage(to.path)) {
+      const titles:Record<string,string> = { '/demo':'Live demo', '/settings':'Settings', '/admin':'Calendar studio', '/admin/login':'Administrator sign in', '/login':'Sign in', '/auth/confirm':'Confirm sign in' }
+      const label = to.params.day ? 'December ' + to.params.day : titles[to.path] ?? (to.params.year || to.path==='/' ? 'Your calendar' : '')
+      document.title = label ? label + ' — DayDropCal' : 'DayDropCal'
+    }
+    if (from.matched.length && from.path !== to.path) void nextTick(() => document.getElementById('main')?.focus({preventScroll:true}))
+  })
   await router.isReady()
   app.mount(root)
   if (prerendered) root.setAttribute('data-hydrated', '')

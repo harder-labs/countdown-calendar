@@ -48,6 +48,12 @@ public static partial class SeasonValidator
                 case LinkDefinition link:
                     Require(Text(link.Label) && Uri.TryCreate(link.Url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && string.IsNullOrEmpty(uri.UserInfo), "Links need a label and HTTPS URL.");
                     break;
+                case VideoDefinition video:
+                    Require(Text(video.Label, 200) && EmbeddedMedia.Video(video.Url) is not null, "Video needs a title and a YouTube, Vimeo or direct HTTPS video file link.");
+                    break;
+                case SpotifyDefinition spotify:
+                    Require(Text(spotify.Label, 200) && EmbeddedMedia.Spotify(spotify.Url) is not null, "Spotify track needs a title and a Spotify song sharing link.");
+                    break;
                 case TriviaDefinition trivia:
                     ValidateChallenge(trivia);
                     ValidateChoices(trivia.Choices);

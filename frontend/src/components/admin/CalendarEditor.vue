@@ -4,9 +4,10 @@ import { ApiError, request, errorMessage, type Day } from '../../api'
 import RichTextEditor from './RichTextEditor.vue'
 import PhotoEditor, { type PhotoInput } from './PhotoEditor.vue'
 import PhotoGallery from '../PhotoGallery.vue'
+import EmbeddedMedia from '../EmbeddedMedia.vue'
 import { readAdminSession, removeAdminSession, writeAdminSession } from './admin-session'
 
-type BlockType = 'message' | 'image' | 'gallery' | 'link' | 'trivia' | 'poll' | 'riddle' | 'gift' | 'email' | 'reveal'
+type BlockType = 'message' | 'image' | 'gallery' | 'link' | 'video' | 'spotify' | 'trivia' | 'poll' | 'riddle' | 'gift' | 'email' | 'reveal'
 type Choice = { id: string; label: string }
 type Hint = { afterAttempts: number; text: string }
 type Base = { id: string; type: BlockType; requires: string | null }
@@ -16,6 +17,8 @@ type Block = Base & (
   | {type:'image';photo:PhotoInput}
   | {type:'gallery';photos:PhotoInput[]}
   | {type:'link';label:string;url:string}
+  | {type:'video';label:string;url:string}
+  | {type:'spotify';label:string;url:string}
   | {type:'trivia';prompt:string;choices:Choice[];correctChoiceId:string;maxAttempts:number;hints?:Hint[]|null}
   | {type:'poll';prompt:string;choices:Choice[]}
   | {type:'riddle';prompt:string;acceptedAnswers:string[];maxAttempts:number;hints?:Hint[]|null}
@@ -49,7 +52,7 @@ let recoveryEnabled = true
 let fullSaveRequired = false
 const types: {type:BlockType;label:string}[] = [
   {type:'message',label:'Message'}, {type:'image',label:'Photo'}, {type:'gallery',label:'Photo slideshow'},
-  {type:'link',label:'Website link'}, {type:'trivia',label:'Trivia question'}, {type:'poll',label:'Poll'},
+  {type:'link',label:'Website link'}, {type:'video',label:'Video'}, {type:'spotify',label:'Spotify track'}, {type:'trivia',label:'Trivia question'}, {type:'poll',label:'Poll'},
   {type:'riddle',label:'Riddle'}, {type:'gift',label:'Gift card or code'}, {type:'email',label:'Email surprise'}, {type:'reveal',label:'Surprise reveal'}
 ]
 const date = (n:number) => props.year + '-12-' + String(n).padStart(2,'0')
@@ -215,7 +218,7 @@ function add() {
     case 'reveal':block={...base,type:'reveal',text:''};break
     case 'image':block={...base,type:'image',photo:blankPhoto()};break
     case 'gallery':block={...base,type:'gallery',photos:[blankPhoto()]};break
-    case 'link':block={...base,type:'link',label:'',url:'https://'};break
+    case 'link':case 'video':case 'spotify':block={...base,type:newType.value,label:'',url:'https://'};break
     case 'trivia': {const choices=[blankChoice(),blankChoice()];block={...base,type:'trivia',prompt:'',choices,correctChoiceId:choices[0]!.id,maxAttempts:5,hints:[]};break}
     case 'poll':block={...base,type:'poll',prompt:'',choices:[blankChoice(),blankChoice()]};break
     case 'riddle':block={...base,type:'riddle',prompt:'',acceptedAnswers:[''],maxAttempts:5,hints:[]};break
@@ -389,6 +392,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
             <PhotoEditor v-else-if="block.type==='image'" v-model="block.photo" @update:model-value="mark"/>
             <template v-else-if="block.type==='gallery'"><div v-for="(_,p) in block.photos" :key="p"><PhotoEditor v-model="block.photos[p]" @update:model-value="mark"/><button type="button" class="secondary" @click="block.photos.splice(p,1);mark()">Remove photo</button></div><button type="button" class="secondary" :disabled="block.photos.length>=10" @click="block.photos.push(blankPhoto());mark()">Add photo</button></template>
             <template v-else-if="block.type==='link'"><label class="input-label">Link label<input v-model="block.label"/></label><label class="input-label">Website address (https://)<input type="url" v-model="block.url"/></label></template>
+            <template v-else-if="block.type==='video'||block.type==='spotify'"><label class="input-label">{{block.type==='video'?'Video title':'Song title'}}<input v-model="block.label" maxlength="200"/></label><label class="input-label">{{block.type==='video'?'Video sharing or file link (HTTPS)':'Spotify song sharing link'}}<input type="url" v-model="block.url" maxlength="2000" inputmode="url" autocapitalize="none" spellcheck="false"/></label><p class="muted small">{{block.type==='video'?'Paste a YouTube or Vimeo share link, or an HTTPS link to an MP4, WebM or other supported video file. The video remains on its host.':'In Spotify, choose Share → Copy song link and paste it here.'}} External media loads only when the recipient chooses to play it.</p></template>
             <template v-else-if="block.type==='gift'"><label class="input-label">Gift name or store<input v-model="block.brand"/></label><label class="input-label">Amount or gift description<input v-model="block.amount"/></label><label class="input-label">Message<textarea v-model="block.message" rows="3"/></label><label class="input-label">Private code or claim link<input :value="giftCode(block)" @input="setGift(block,$event)" autocomplete="off"/></label></template>
             <template v-else-if="block.type==='email'"><label class="input-label">Email subject<input v-model="block.subject" maxlength="200"/></label><RichTextEditor v-model:text="block.text" v-model:format="block.format" label="Email message" @update:text="mark" @update:format="mark"/></template>
             <template v-else>
@@ -408,7 +412,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
           <label class="admin-check" v-for="(block,i) in blocks.filter(b=>b.type==='email')" :key="block.id"><input type="checkbox" :value="block.id" v-model="sent"/> Pretend email {{i+1}} was sent</label>
           <div class="editor-toolbar"><button class="primary" :disabled="previewBusy || busy || !blocks.length" @click="showPreview">{{ previewBusy ? 'Preparing preview…' : 'Preview this door' }}</button><button v-if="previewBusy" class="secondary" @click="clearPreview">Cancel preview</button></div>
           <p v-if="previewError" class="editor-error" role="alert">{{ previewError }}</p>
-          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
+          <div v-if="preview" class="preview-paper"><article v-for="b in preview.blocks" :key="b.id" class="preview-block"><p class="eyebrow">{{b.type}}</p><div v-if="b.type==='message'&&b.html" v-html="b.html" class="rich-content"/><p v-else-if="b.type==='message'||b.type==='reveal'">{{b.text}}</p><PhotoGallery v-else-if="b.type==='gallery'" :photos="b.photos"/><template v-else-if="b.type==='image'"><figure v-for="p in b.photos" :key="p.url"><img :src="p.url" :alt="p.alt" class="recipient-photo"/><figcaption>{{p.caption}}</figcaption></figure></template><p v-else-if="b.type==='link'">{{b.label}}</p><EmbeddedMedia v-else-if="b.type==='video'||b.type==='spotify'" :type="b.type" :label="b.label" :url="b.url" :provider="b.provider" :embed-url="b.embedUrl"/><template v-else-if="b.type==='gift'"><h3>{{b.brand}} · {{b.amount}}</h3><p>{{b.text}}</p><p>Gift code hidden in preview</p></template><p v-else-if="b.type==='email'">{{b.emailSent?'Pretend email sent':'Waiting for email'}}</p><template v-else><h3>{{b.prompt}}</h3><p v-for="c in b.choices" :key="c.id">{{c.label}}</p><p v-if="b.completed">Completed</p></template></article></div>
         </div>
       </template>
     </div>

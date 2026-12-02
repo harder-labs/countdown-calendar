@@ -33,7 +33,7 @@ Items appear in the displayed order. **Show after** appears only when you have a
 
 ![The calendar studio with fictional content](/guide-assets/admin-studio.webp)
 
-See [all ten content types, settings and examples](/content-types).
+See [all twelve content types, settings and examples](/content-types).
 
 ## 4. Preview, save, and publish
 

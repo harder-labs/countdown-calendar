@@ -9,6 +9,8 @@ export type Block = { id: string } & (
   | { type: 'image'; photos: VisiblePhoto[] }
   | { type: 'gallery'; photos: VisiblePhoto[] }
   | { type: 'link'; label: string; url: string }
+  | { type: 'video'; label: string; url: string; provider: string; embedUrl?: string }
+  | { type: 'spotify'; label: string; url: string; provider: string; embedUrl?: string }
   | { type: 'gift'; text: string; brand: string; amount: string; code?: string }
   | { type: 'email'; emailSent: boolean; hasReward?: boolean; demoEmailSubject?: string; demoEmailText?: string }
   | { type: 'trivia' | 'poll' | 'riddle'; prompt: string; choices?: Choice[]; completed: boolean; attemptsRemaining?: number; hint?: string; hasReward?: boolean; selectedChoice?: string }

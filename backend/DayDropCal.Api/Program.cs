@@ -93,7 +93,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     if (!isDemo) context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
     if (publicOrigin?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true) context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://open.spotify.com; media-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
     if (context.Request.Path.StartsWithSegments("/api"))
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -186,6 +186,8 @@ if (isDemo)
     app.MapMethods("/robots.txt", ["GET", "HEAD"], () => Results.File(Path.Combine(publicDirectory, "robots.txt"), "text/plain; charset=utf-8"));
     app.MapMethods("/sitemap.xml", ["GET", "HEAD"], () => Results.File(Path.Combine(publicDirectory, "sitemap.xml"), "application/xml; charset=utf-8"));
     app.MapFallbackToFile("/demo", appShell);
+    foreach (var route in new[] { "/login", "/admin", "/admin/login", "/auth/confirm" })
+        app.MapMethods(route, ["GET", "HEAD"], () => Results.Redirect("/demo"));
 }
 else
 {
@@ -196,10 +198,13 @@ else
 app.MapFallbackToFile("/years/{year:int}", appShell);
 app.MapFallbackToFile("/years/{year:int}/days/{day:int}", appShell);
 app.MapFallbackToFile("/settings", appShell);
-app.MapFallbackToFile("/login", appShell);
-app.MapFallbackToFile("/auth/confirm", appShell);
-app.MapFallbackToFile("/admin", appShell);
-app.MapFallbackToFile("/admin/login", appShell);
+if (!isDemo)
+{
+    app.MapFallbackToFile("/login", appShell);
+    app.MapFallbackToFile("/auth/confirm", appShell);
+    app.MapFallbackToFile("/admin", appShell);
+    app.MapFallbackToFile("/admin/login", appShell);
+}
 app.Run();
 
 public partial class Program { }

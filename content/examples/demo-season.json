@@ -40,6 +40,13 @@
                 "alt": "Two steaming mugs of hot cocoa with marshmallows and a star cookie",
                 "caption": "The best part: cocoa and cookies together."
               }
+            },
+            {
+              "type": "video",
+              "id": "flower-video",
+              "requires": null,
+              "label": "A little moment of spring (sample video)",
+              "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
             }
           ]
         },
@@ -397,6 +404,13 @@
               "amount": "$10 fictional movie card",
               "message": "Choose a film and settle in with a blanket. This example has no monetary value. You can copy the code or simulate emailing it to yourself.",
               "giftRef": "demo-movie"
+            },
+            {
+              "type": "video",
+              "id": "youtube-video",
+              "requires": null,
+              "label": "YouTube player demonstration",
+              "url": "https://www.youtube.com/watch?v=M7lc1UVf-VE"
             }
           ]
         },
@@ -512,6 +526,13 @@
               "id": "cozy-reveal",
               "requires": "cozy-trivia",
               "text": "Here’s to many more little moments that matter."
+            },
+            {
+              "type": "spotify",
+              "id": "cozy-song",
+              "requires": "cozy-trivia",
+              "label": "A sample song for your cozy evening",
+              "url": "https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ"
             }
           ]
         },

@@ -27,7 +27,7 @@ public sealed record VisibleBlock(string Id, string Type, string? Text = null, s
     string? Prompt = null, IReadOnlyList<Choice>? Choices = null, bool? Completed = null, int? AttemptsRemaining = null,
     string? Hint = null, bool? HasReward = null, string? SelectedChoice = null,
     string? Brand = null, string? Amount = null, string? Code = null, bool? EmailSent = null, string? Html = null, IReadOnlyList<VisiblePhoto>? Photos = null,
-    string? DemoEmailSubject = null, string? DemoEmailText = null);
+    string? DemoEmailSubject = null, string? DemoEmailText = null, string? EmbedUrl = null, string? Provider = null);
 
 public static class DayRules
 {
@@ -59,6 +59,8 @@ public static class DayRules
             {
                 MessageDefinition m => new VisibleBlock(m.Id, "message", Text: m.Format == "markdown" ? null : m.Text, Html: RichText.Render(m.Text, m.Format)),
                 LinkDefinition l => new VisibleBlock(l.Id, "link", Label: l.Label, Url: l.Url),
+                VideoDefinition v => Media(v.Id, "video", v.Label, EmbeddedMedia.Video(v.Url)),
+                SpotifyDefinition s => Media(s.Id, "spotify", s.Label, EmbeddedMedia.Spotify(s.Url)),
                 TriviaDefinition t => new VisibleBlock(t.Id, "trivia", Prompt: t.Prompt, Choices: t.Choices, Completed: completed, AttemptsRemaining: t.MaxAttempts - attempts, Hint: GetHint(t, attempts, completed), HasReward: reward),
                 PollDefinition p => new VisibleBlock(p.Id, "poll", Prompt: p.Prompt, Choices: p.Choices, Completed: completed, SelectedChoice: state?.SelectedChoice, HasReward: reward),
                 RiddleDefinition r => new VisibleBlock(r.Id, "riddle", Prompt: r.Prompt, Completed: completed, AttemptsRemaining: r.MaxAttempts - attempts, Hint: GetHint(r, attempts, completed), HasReward: reward),
@@ -70,6 +72,11 @@ public static class DayRules
                 _ => throw new InvalidDataException("Unknown block type.")
             };
         }).ToArray();
+        static VisibleBlock Media(string id, string type, string label, EmbeddedMediaLink? link)
+        {
+            if (link is null) throw new InvalidDataException("Invalid embedded media link.");
+            return new(id, type, Label: label, Url: link.Url, EmbedUrl: link.EmbedUrl, Provider: link.Provider);
+        }
         IReadOnlyList<VisiblePhoto> Photos(BlockDefinition block) => GetPhotos(block)
             .Select((photo, index) => new VisiblePhoto(mediaUrl?.Invoke(block.Id, index, photo) ?? "", photo.Alt, photo.Caption)).ToArray();
     }

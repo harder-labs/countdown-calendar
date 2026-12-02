@@ -38,7 +38,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', resume))
       <div class="progress-ring" :style="{'--progress': `${count / 24 * 100}%`}" aria-hidden="true"><span>{{ count }}<small>/24</small></span></div>
       <progress class="sr-only" aria-label="Doors opened" :value="count" max="24">{{ count }} of 24</progress>
     </section>
-    <div v-if="profile.mode === 'demo'" class="demo-banner"><span class="demo-dot"></span><span><strong>Public demo</strong> · It’s December {{ today }} in this fictional calendar. Explore the first {{ today }} doors!</span></div>
+    <div v-if="profile.mode === 'demo'" class="demo-banner"><span class="demo-dot"></span><span><strong>Public demo</strong> · It’s December {{ today }} in this fictional calendar. Explore the first {{ today }} doors! <RouterLink to="/create-calendar">Make your own calendar</RouterLink>.</span></div>
     <div v-else-if="profile.isTest" class="demo-banner"><span class="demo-dot"></span><span><strong>Test calendar</strong> · Simulated date: {{ calendar.localDate }}</span></div>
     <section aria-label="December doors" class="doors">
       <component :is="door.state === 'locked' ? 'div' : 'RouterLink'" v-for="door in calendar.items" :key="door.day"

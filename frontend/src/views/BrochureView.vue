@@ -20,7 +20,7 @@ import DemoAnimation from "../components/DemoAnimation.vue"
     </div>
   </section>
   <section class="brochure-features" aria-label="What you can make">
-    <article><span aria-hidden="true">✦</span><h2>Make it personal</h2><p>Mix notes, photos, quizzes, polls, riddles and gift surprises in any order.</p></article>
+    <article><span aria-hidden="true">✦</span><h2>Make it personal</h2><p>Mix notes, photos, videos, songs, quizzes, polls, riddles and gifts in any order.</p></article>
     <article><span aria-hidden="true">◇</span><h2>Share it privately</h2><p>Invite family members and unlock surprises on the right day in their own time zone.</p></article>
     <article><span aria-hidden="true">✳</span><h2>Take it with you</h2><p>Install it on iPhone, iPad or Android. Revisit opened doors throughout the season.</p></article>
   </section>
@@ -35,7 +35,7 @@ import DemoAnimation from "../components/DemoAnimation.vue"
     <div class="guide-cards">
       <RouterLink to="/setup"><strong>Set up an instance →</strong><span>Hosting, storage, your domain and email.</span></RouterLink>
       <RouterLink to="/create-calendar"><strong>Create a calendar →</strong><span>Add recipients, build and publish doors.</span></RouterLink>
-      <RouterLink to="/content-types"><strong>Explore content types →</strong><span>Ten ways to surprise someone, with examples.</span></RouterLink>
+      <RouterLink to="/content-types"><strong>Explore content types →</strong><span>Twelve ways to surprise someone, with examples.</span></RouterLink>
     </div>
   </section>
   <section class="brochure-about">

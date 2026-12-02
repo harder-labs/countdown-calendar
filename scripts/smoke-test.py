@@ -72,7 +72,7 @@ for path, headings in {
     '/': ('A little joy.', 'Make it personal', 'Make every door your own.'),
     '/setup': ('Set up your own DayDropCal instance', 'Configure sending email', 'Create private storage'),
     '/create-calendar': ('Create your first calendar', 'Add a recipient', 'Preview, save, and publish'),
-    '/content-types': ('Content types and ideas', 'Photo slideshow', 'Trivia question', 'Gift card or code', 'Email surprise'),
+    '/content-types': ('Content types and ideas', 'Photo slideshow', '<h2>Video</h2>', 'Spotify track', 'Trivia question', 'Gift card or code', 'Email surprise'),
 }.items():
     html = call(path).decode('utf-8')
     assert 'data-prerendered' in html and '<h1' in html and all(heading in html for heading in headings), path
@@ -90,6 +90,8 @@ assert b'Sitemap: https://daydropcal.com/sitemap.xml' in call('/robots.txt')
 assert b'https://daydropcal.com/content-types' in call('/sitemap.xml')
 call('/public-pages/home.html', expected=404)
 assert call('/guide-assets/type-message.webp').startswith(b'RIFF')
+assert call('/guide-assets/type-video.webp').startswith(b'RIFF')
+assert call('/guide-assets/type-spotify.webp').startswith(b'RIFF')
 assert call('/guide-assets/calendar-tour.gif').startswith(b'GIF')
 assert call('/guide-assets/admin-tour.gif').startswith(b'GIF')
 assert b'DayDropCal' in call('/years/2026/days/5')
@@ -121,6 +123,8 @@ correct = call(challenge, {'requestId': str(uuid.uuid4()), 'choiceId': 'six'})
 assert correct['outcome'] == 'correct'
 assert any(b.get('code') == 'DEMO-NOT-REDEEMABLE' for b in correct['day']['blocks'])
 assert any(b.get('code') == 'DEMO-NOT-REDEEMABLE' for b in call(base + '/days/5')['blocks'])
+video = next(b for b in call(base + '/days/2')['blocks'] if b['type']=='video')
+assert video['provider']=='Video file' and video['url'].endswith('flower.mp4') and 'embedUrl' not in video
 third = base + '/days/3'
 assert all(b['type'] != 'riddle' for b in call(third + '/open', {})['blocks'])
 poll = call(third + '/challenges/winter-choice/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'cocoa'})
@@ -153,12 +157,16 @@ tenth = base + '/days/10'
 assert any(b.get('code') == 'DEMO-MOVIE-NIGHT' for b in call(tenth + '/open', {})['blocks'])
 assert call(tenth + '/gifts/movie-card/send', {})['state'] == 'sent'
 twelfth = base + '/days/12'
-assert 'DEMO-COZY-NIGHT' not in json.dumps(call(twelfth + '/open', {}))
+opened12 = call(twelfth + '/open', {})
+assert 'DEMO-COZY-NIGHT' not in json.dumps(opened12)
+assert all(b['type']!='spotify' for b in opened12['blocks'])
 vote = call(twelfth + '/challenges/cozy-poll/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'game'})
 assert any(b['id'] == 'cozy-trivia' for b in vote['day']['blocks'])
 assert 'DEMO-COZY-NIGHT' not in json.dumps(vote)
 answer = call(twelfth + '/challenges/cozy-trivia/attempts', {'requestId': str(uuid.uuid4()), 'choiceId': 'sugar'})
 assert 'DEMO-COZY-NIGHT' in json.dumps(answer)
+song = next(b for b in answer['day']['blocks'] if b['type']=='spotify')
+assert song['embedUrl']=='https://open.spotify.com/embed/track/0Lr4kGOYn9l83EjuK6cZFQ'
 other = build_opener(HTTPCookieProcessor(CookieJar()))
 assert call(base + '/calendar', opener=other)['items'][4]['state'] == 'available'
 assert all(b['type'] != 'gift' for b in call(base + '/days/5', opener=other)['blocks'])

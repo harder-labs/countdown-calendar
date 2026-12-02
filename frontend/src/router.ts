@@ -7,7 +7,7 @@ import LoginView from './views/LoginView.vue'
 import ConfirmView from './views/ConfirmView.vue'
 
 export function createSiteRouter(history: RouterHistory, publicSite: boolean) {
-  return createRouter({ history, routes: [
+  const router=createRouter({ history, routes: [
     { path: '/', component: publicSite ? BrochureView : CalendarView },
     { path: '/demo', component: CalendarView },
     ...(['setup', 'create-calendar', 'content-types'] as const).map(guide => ({ path: '/' + guide, component: () => import('./views/GuideView.vue'), props: { guide } })),
@@ -20,4 +20,6 @@ export function createSiteRouter(history: RouterHistory, publicSite: boolean) {
     { path: '/admin', component: () => import('./views/AdminView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ], scrollBehavior: () => ({ top: 0 }) })
+  if(publicSite) router.beforeEach(to => /^\/(?:admin(?:\/login)?|login|auth\/confirm)\/?$/.test(to.path) ? '/demo' : true)
+  return router
 }

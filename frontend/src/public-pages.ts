@@ -4,7 +4,7 @@ export const publicSiteOrigin = 'https://daydropcal.com'
 export const publicPages = {
   '/': {
     title: 'DayDropCal — Personal Advent & Countdown Calendars',
-    description: 'Create a private, personalized Advent calendar for family and friends with daily messages, photos, quizzes, polls, riddles and gifts. Free and open source.'
+    description: 'Create a private, personalized Advent calendar for family and friends with daily messages, photos, videos, songs, quizzes, polls, riddles and gifts. Free and open source.'
   },
   '/setup': {
     title: 'Set Up a DayDropCal Instance — Self-Hosting Guide',
@@ -16,7 +16,7 @@ export const publicPages = {
   },
   '/content-types': {
     title: 'Content Types and Ideas — DayDropCal',
-    description: 'Explore ten ways to personalize Advent calendar doors: messages, photos, slideshows, website links, trivia, polls, riddles, gift codes, email surprises and reveals.'
+    description: 'Explore twelve ways to personalize Advent calendar doors: messages, photos, slideshows, videos, Spotify tracks, links, quizzes, polls, riddles, gift codes, emails and reveals.'
   }
 } as const
 export type PublicPath = keyof typeof publicPages

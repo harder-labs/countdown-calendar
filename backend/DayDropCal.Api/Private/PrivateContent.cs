@@ -178,6 +178,8 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
                         MessageDefinition m => m.Text is not null,
                         RevealDefinition r => r.Text is not null,
                         LinkDefinition l => l.Label is not null && l.Url is not null,
+                        VideoDefinition v => v.Label is not null && v.Url is not null,
+                        SpotifyDefinition s => s.Label is not null && s.Url is not null,
                         EmailDefinition e => e.Subject is not null && e.Text is not null,
                         GiftDefinition g => g.Brand is not null && g.Message is not null && g.Amount is not null && g.GiftRef is not null,
                         TriviaDefinition t => t.Prompt is not null && t.CorrectChoiceId is not null && ValidDraftChoices(t.Choices) && ValidDraftHints(t.Hints),

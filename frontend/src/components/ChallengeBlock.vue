@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import type { Block } from '../api'
 type Challenge = Extract<Block, { type: 'trivia' | 'poll' | 'riddle' }>
-const props = defineProps<{ block: Challenge; busy: boolean }>()
+const props = defineProps<{ block: Challenge; busy: boolean; feedback?:string }>()
 const emit = defineEmits<{ answer: [id: string, answer: { choiceId?: string; textAnswer?: string }] }>()
 const answer = ref(props.block.selectedChoice ?? '')
 function submit() { emit('answer', props.block.id, props.block.type === 'riddle' ? { textAnswer: answer.value } : { choiceId: answer.value }) }
@@ -19,6 +19,7 @@ function submit() { emit('answer', props.block.id, props.block.type === 'riddle'
       </template>
       <label v-else class="input-label">Your answer<input v-model="answer" type="text" maxlength="256" autocomplete="off" /></label>
     </fieldset>
+    <p v-if="feedback && !block.completed" role="status" class="challenge-feedback">{{ feedback }}</p>
     <p v-if="block.completed" role="status" class="success">✓ {{ block.type === 'poll' ? 'Your choice is saved!' : 'You got it!' }}</p>
     <template v-else>
       <p v-if="block.hint" class="hint">Hint: {{ block.hint }}</p>
