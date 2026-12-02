@@ -4,7 +4,7 @@
 param name string = 'daydropcal-${uniqueString(resourceGroup().id)}'
 param location string = resourceGroup().location
 @description('Pinned DayDropCal container image. The default requires anonymous GitHub Container Registry access.')
-param image string = 'ghcr.io/harder-labs/daydropcal@sha256:56d6a48642e55ef8812aada5730d03c98a656f93c73ef1665620cd0eccdc34db'
+param image string = 'ghcr.io/harder-labs/daydropcal@sha256:0fc3845e35b50a22063d0037ef4e62d93cacc801615db1820a647338ef99a319'
 @description('Optional name of an existing ACR in this resource group. Leave empty for a public image.')
 param registryName string = ''
 @description('Calendar year.')
