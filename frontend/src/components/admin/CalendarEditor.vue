@@ -220,14 +220,34 @@ async function save():Promise<boolean> {
     return false
   } finally{clearTimeout(timer);busy.value=false}
 }
-async function publish() {
-  if (busy.value || !window.confirm('Publish these calendars so recipients can view their available doors? Empty future doors can be filled later. You can update opened doors too. You may increase the maximum tries for a question; otherwise keep items that recipients have interacted with unchanged. New email surprises may be sent when published.')) return
+async function publish(recipientId?:string) {
+  const name=props.recipients.find(a=>a.id===recipientId)?.displayName
+  const scope=recipientId ? "Publish only "+(name??'this recipient')+"’s calendar? Other recipients’ drafts will remain unpublished." : 'Publish all calendars so recipients can view their available doors?'
+  if (busy.value || !window.confirm(scope+' Empty future doors can be filled later. You can update opened doors too. You may increase the maximum tries for a question; otherwise keep items that recipients have interacted with unchanged. New email surprises may be sent when published.')) return
   lastSaveRebased=false
   if ((dirty.value || !snapshot.value?.revision) && !await save()) return
-  if(lastSaveRebased){lastSaveRebased=false;feedback.value='Draft merged. Review the shared draft, then click Publish calendars again.';return}
+  if(lastSaveRebased){lastSaveRebased=false;feedback.value='Draft merged. Review the shared draft, then click Publish again.';return}
   busy.value=true;error.value=''
-  try { const metadata=await request<DraftMetadata>('/admin/season/publish?metadataOnly=true',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null}); apply({...metadata,content:draft.value!}); feedback.value='Calendars published.' }
-  catch(e){if(e instanceof ApiError&&e.status===409)error.value='Another administrator saved or published changes. Reload and review the shared draft before publishing.';else fail(e)} finally {busy.value=false}
+  try {
+    const metadata=await request<DraftMetadata>('/admin/season/publish?metadataOnly=true',{revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null,recipientId})
+    apply({...metadata,content:draft.value!})
+    feedback.value=recipientId ? 'Calendar published for '+(name??'this recipient')+'. Other recipients’ drafts were not published.' : 'Calendars published.'
+  } catch(e){if(e instanceof ApiError&&e.status===409)error.value='Another administrator saved or published changes. Reload and review the shared draft before publishing.';else fail(e)} finally {busy.value=false}
+}
+async function discardSelectedDraft() {
+  const recipientId=selected.value
+  const name=props.recipients.find(a=>a.id===recipientId)?.displayName
+  if(!recipientId || busy.value || !window.confirm('Discard only '+(name??'this recipient')+'’s unpublished calendar changes and restore their last published calendar? Other recipients’ edits will be kept. No published content or progress will change.'))return
+  lastSaveRebased=false
+  // Save other unsaved edits first, so restoring one recipient cannot lose them.
+  if(dirty.value && !await save())return
+  if(lastSaveRebased){feedback.value='Draft merged. Review the shared draft, then try discarding again.';return}
+  busy.value=true;error.value=''
+  try {
+    apply(await request<Snapshot>('/admin/season/discard-recipient',{recipientId,revision:snapshot.value?.revision??null,publishedRevision:snapshot.value?.publishedRevision??null}))
+    feedback.value='Unpublished changes discarded for '+(name??'this recipient')+'. Other calendars were not changed.'
+  }catch(e){if(e instanceof ApiError&&e.status===409)error.value='The shared draft changed. Reload and try again.';else fail(e)}
+  finally{busy.value=false}
 }
 function markCardInput(event:Event) {
   // Native selects and checkboxes update their v-model on change, not input.
@@ -413,7 +433,7 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
   <section class="editor-panel">
     <div class="block editor-top">
       <div><p class="eyebrow">Create your calendar · {{ year }}</p><h2>Calendar studio</h2><p class="muted small">{{ dirty ? 'Unsaved draft changes' : snapshot?.publishedRevision ? 'Calendars published · edit your draft' : 'Draft saved privately · not yet published' }}</p></div>
-      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish">Publish calendars</button><button class="secondary" :disabled="busy" @click="load()">Reload draft</button></div>
+      <div class="editor-toolbar"><button class="primary" :disabled="busy || !draft" @click="save">Save draft</button><button class="primary" :disabled="busy || !draft" @click="publish()">Publish calendars</button><button class="secondary" :disabled="busy" @click="load()">Reload draft</button></div>
       <p v-if="error" role="alert" class="editor-error">{{ error }}</p><p v-if="feedback" role="status" class="success">{{ feedback }}</p>
       <p v-if="concurrentNotice" class="muted small" role="status">{{concurrentNotice}}</p>
       <p v-if="recoveryStatus" class="muted small" role="status">{{ recoveryStatus }}</p>
@@ -422,6 +442,10 @@ defineExpose({hasUnsavedChanges:()=>dirty.value,discardRecovery:()=>{recoveryEna
     </div>
     <div v-if="draft" class="block">
       <label class="input-label">Recipient<select v-model="selected" :disabled="busy"><option v-for="a in recipients" :key="a.id" :value="a.id">{{ a.displayName }}{{ a.isTest?' · Test':'' }}</option></select></label>
+      <div v-if="current" class="editor-toolbar">
+        <button class="primary" :disabled="busy" @click="publish(selected)">Publish selected calendar</button>
+        <button class="secondary" :disabled="busy" @click="discardSelectedDraft">Discard selected draft changes</button>
+      </div>
       <div v-if="selected" class="editor-progress"><p v-if="progress" class="muted small">Progress: {{progress.openedDays}} of 24 opened · {{progress.completedChallenges}} challenges complete · {{progress.sentEmails}} email surprises sent</p><button class="secondary" :disabled="progressBusy" @click="loadProgress">{{ progressBusy ? 'Loading progress…' : progress ? 'Refresh progress' : 'Show progress' }}</button></div>
       <button v-if="!current && selected" class="primary" @click="ensureCalendar">Create 24-day calendar</button>
       <p v-else-if="!selected" class="muted">Create a recipient in the Recipients tab first.</p>

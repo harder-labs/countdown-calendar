@@ -978,6 +978,55 @@ async function testPollResults(admin,page) {
 
 // Regression: editing only an existing reveal's dependency on an already
 // published door must survive save, publish, and a fresh draft fetch.
+async function testScopedPublish(admin,page) {
+  const before=await api(admin,preview,'/api/admin/season/draft')
+  assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
+  const accounts=await api(admin,preview,'/api/admin/recipients')
+  const recipients=[]
+  for(const label of ['blocker','recipient']){
+    const email='e2e-scope-'+label+'@example.test'
+    let account=accounts.find(a=>a.email===email)
+    if(!account)account=await post(admin,preview,'/api/admin/recipients',{email,displayName:'QA Scope '+label,timeZone:'UTC',isTest:true,testNow:'2026-12-01T18:00:00Z'})
+    assert.ok(account.isTest)
+    if(before.content.season.calendars.some(c=>c.recipientId===account.id))await post(admin,preview,`/api/admin/recipients/${account.id}/reset`,{})
+    recipients.push(account)
+  }
+  const [blocker,recipient]=recipients
+  const mail={type:'email',id:'mail',requires:null,subject:'Fictional protected email',text:'Fictional original message'}
+  const note={type:'message',id:'note',requires:null,text:'Original independent calendar'}
+  const draft=await api(admin,preview,'/api/admin/season/draft',{method:'PATCH',data:{revision:before.revision,addedRecipients:recipients.filter(a=>!before.content.season.calendars.some(c=>c.recipientId===a.id)).map(a=>a.id),days:[{recipientId:blocker.id,day:1,definition:{blocks:[mail]}},{recipientId:recipient.id,day:1,definition:{blocks:[note]}}],gifts:{}}})
+  const publication=await post(admin,preview,'/api/admin/season/publish',{revision:draft.revision,publishedRevision:draft.publishedRevision})
+  const blockerSession=await loginRecipient(admin,{...blocker,label:'SCOPE-BLOCKER',auto:true})
+  try{
+    await blockerSession.page.goto(url(preview,'/years/2026/days/1'))
+    await blockerSession.page.getByRole('heading',{name:'Email sent'}).waitFor()
+  }finally{await blockerSession.context.close()}
+  const edited=await api(admin,preview,'/api/admin/season/draft',{method:'PATCH',data:{revision:publication.revision,addedRecipients:[],days:[{recipientId:blocker.id,day:1,definition:{blocks:[{...mail,subject:'Conflicting protected edit'}]}},{recipientId:recipient.id,day:1,definition:{blocks:[{...note,text:'Independent recipient update'}]}}],gifts:{}}})
+  await post(admin,preview,'/api/admin/season/publish',{revision:edited.revision,publishedRevision:edited.publishedRevision},400)
+  await page.goto(url(preview,'/admin'))
+  await page.getByRole('button',{name:'Calendar studio',exact:true}).click()
+  await page.locator('.editor-panel select').first().selectOption(recipient.id)
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Publish selected calendar',exact:true}).click()
+  await page.getByText('Calendar published for '+recipient.displayName+'. Other recipients’ drafts were not published.',{exact:true}).waitFor()
+  const visit=await loginRecipient(admin,{...recipient,label:'SCOPE-RECIPIENT',auto:true})
+  try{
+    await visit.page.goto(url(preview,'/years/2026/days/1'))
+    await visit.page.getByText('Independent recipient update',{exact:true}).waitFor()
+  }finally{await visit.context.close()}
+  const stillDraft=await api(admin,preview,'/api/admin/season/draft')
+  assert.equal(stillDraft.content.season.calendars.find(c=>c.recipientId===blocker.id).days[date(1)].blocks[0].subject,'Conflicting protected edit')
+  await page.locator('.editor-panel select').first().selectOption(blocker.id)
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Discard selected draft changes',exact:true}).click()
+  await page.getByText('Unpublished changes discarded for '+blocker.displayName+'. Other calendars were not changed.',{exact:true}).waitFor()
+  const restored=await api(admin,preview,'/api/admin/season/draft')
+  assert.equal(restored.content.season.calendars.find(c=>c.recipientId===blocker.id).days[date(1)].blocks[0].subject,mail.subject)
+  assert.equal(restored.content.season.calendars.find(c=>c.recipientId===recipient.id).days[date(1)].blocks[0].text,'Independent recipient update')
+  await post(admin,preview,'/api/admin/season/publish',{revision:restored.revision,publishedRevision:restored.publishedRevision})
+  log('Scoped publish: unrelated protected email did not block selected calendar; discard restored only the conflicting recipient.')
+}
+
 async function testRetryBudget(admin,page) {
   const before=await api(admin,preview,'/api/admin/season/draft')
   assert.deepEqual(normalize(before.content),normalize(JSON.parse(await readFile(publishedFile,'utf8'))),'Draft differs from the published snapshot.')
@@ -1374,7 +1423,12 @@ async function testPrivate() {
 }
 
 try {
-  if(process.env.COUNTDOWN_RETRY_BUDGET_ONLY === '1') {
+  if(process.env.COUNTDOWN_SCOPED_PUBLISH_ONLY === '1') {
+    assert.ok(preview,'Scoped publish testing requires a fictional Preview URL.')
+    const {context,page}=await adminContext()
+    await testScopedPublish(context,page)
+    await context.close()
+  } else if(process.env.COUNTDOWN_RETRY_BUDGET_ONLY === '1') {
     assert.ok(preview,'Retry budget testing requires a fictional Preview URL.')
     const {context,page}=await adminContext()
     await testRetryBudget(context,page)

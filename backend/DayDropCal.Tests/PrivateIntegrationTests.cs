@@ -478,6 +478,34 @@ public sealed class PrivateIntegrationTests
             Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = lower.GetProperty("revision").GetString(), publishedRevision = morePublished.GetProperty("publishedRevision").GetString() })).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(lower.GetProperty("revision").GetString(), [], [new DraftDayChange(aId, 2, more)], new()))).StatusCode);
 
+            // A protected email edit for one recipient must not prevent
+            // publishing another recipient, or require clearing any progress.
+            var scopeStart = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
+            var scopePublication = (await content.Published(ct))!.Content;
+            var aliceDoor = scopePublication.Season.Calendars.Single(c => c.RecipientId == aId).Days[new DateOnly(2026, 12, 3)];
+            var invalidEmail = new DayDefinition(aliceDoor.Blocks.Select(b => b is EmailDefinition e ? e with { Subject = "Changed after send" } : b).ToArray());
+            var bobUpdate = new DayDefinition([new MessageDefinition("note", null, "Bob independent publication")]);
+            var scoped = await Json(await Patch(admin, "/api/admin/season/draft", new PatchDraftRequest(scopeStart.GetProperty("revision").GetString(), [],
+                [new DraftDayChange(aId, 3, invalidEmail), new DraftDayChange(bId, 22, bobUpdate)], new())));
+            var scopeRevision = scoped.GetProperty("revision").GetString();
+            var scopePublishedRevision = scopeStart.GetProperty("publishedRevision").GetString();
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = scopeRevision, publishedRevision = scopePublishedRevision })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Post(admin, "/api/admin/season/publish", new { revision = scopeRevision, publishedRevision = scopePublishedRevision, recipientId = aId })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, "/api/admin/season/publish", new { revision = scopeRevision, publishedRevision = scopePublishedRevision, recipientId = bId })).StatusCode);
+            var scopeResult = await Json(await Post(coAdmin, "/api/admin/season/publish", new { revision = scopeRevision, publishedRevision = scopePublishedRevision, recipientId = bId }));
+            var publishedScoped = (await content.Published(ct))!.Content;
+            Assert.Equal("Fictional message", publishedScoped.Season.Calendars.Single(c => c.RecipientId == aId).Days[new DateOnly(2026, 12, 3)].Blocks.OfType<EmailDefinition>().Single().Subject);
+            Assert.Equal("Bob independent publication", publishedScoped.Season.Calendars.Single(c => c.RecipientId == bId).Days[new DateOnly(2026, 12, 22)].Blocks.OfType<MessageDefinition>().Single().Text);
+            Assert.Contains("Changed after send", scopeResult.GetProperty("content").GetRawText());
+            Assert.Equal(scopeRevision, scopeResult.GetProperty("revision").GetString());
+            Assert.Equal(HttpStatusCode.Conflict, (await Post(admin, "/api/admin/season/discard-recipient", new { revision = scopeRevision, publishedRevision = scopePublishedRevision, recipientId = aId })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Post(alice, "/api/admin/season/discard-recipient", new { revision = scopeRevision, publishedRevision = scopeResult.GetProperty("publishedRevision").GetString(), recipientId = aId })).StatusCode);
+            var discard = await Json(await Post(admin, "/api/admin/season/discard-recipient", new { revision = scopeRevision, publishedRevision = scopeResult.GetProperty("publishedRevision").GetString(), recipientId = aId }));
+            Assert.DoesNotContain("Changed after send", discard.GetProperty("content").GetRawText());
+            Assert.Contains("Bob independent publication", discard.GetProperty("content").GetRawText());
+            Assert.Equal(scopeResult.GetProperty("publishedRevision").GetString(), discard.GetProperty("publishedRevision").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await Post(admin, "/api/admin/season/publish", new { revision = discard.GetProperty("revision").GetString(), publishedRevision = discard.GetProperty("publishedRevision").GetString() })).StatusCode);
+
             var ownerSnapshot = await Json(await admin.GetAsync("/api/admin/season/draft", ct));
             var ownerRevision = ownerSnapshot.GetProperty("revision").GetString();
             var ownerPublicationRevision = ownerSnapshot.GetProperty("publishedRevision").GetString();

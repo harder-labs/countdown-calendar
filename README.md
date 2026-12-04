@@ -193,7 +193,7 @@ See [all twelve content types, settings and examples](https://daydropcal.com/con
 
 - **Save draft** stores your edited doors and gift assignments privately without uploading the whole calendar again. Recipients still see the last published version.
 - **Preview this door** lets you see the recipient's view. Check the “Pretend … is completed”, “Pretend video … has started playing”, or “Pretend email … was sent” boxes to see dependent surprises. Preview uses your current edits without saving or publishing. Nothing is actually emailed and no real progress is recorded.
-- **Publish calendars** makes the saved content visible when the appropriate dates arrive. The app checks that configured items are complete, their dependencies are valid, and photos and gift codes exist.
+- **Publish calendars** publishes all recipients’ saved drafts. **Publish selected calendar** (below the recipient selector) publishes only that person, so other unfinished or conflicting drafts do not block them. **Discard selected draft changes** restores only that person’s last published calendar; it preserves all other drafts and progress. The app checks that published items are complete, their dependencies are valid, and photos and gift codes exist.
 
 ![Preview a fictional door, including the photo unlocked after trivia](frontend/public/guide-assets/admin-preview.webp)
 

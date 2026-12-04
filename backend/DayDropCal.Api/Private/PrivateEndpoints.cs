@@ -188,6 +188,8 @@ public static class PrivateEndpoints
                 ? Results.Ok(new DraftMetadata(result.Revision, result.PublishedRevision, result.FrozenDays))
                 : Results.Ok(result);
         });
+        admin.MapPost("/season/discard-recipient", async (DiscardRecipientDraftRequest input, HttpContext c) =>
+            Results.Ok(await content.DiscardRecipientDraft(input, c.RequestAborted)));
         admin.MapPost("/format-preview", (RichTextPreviewRequest input) =>
             input.Text is { Length: <= 8000 }
                 ? Results.Ok(new { html = RichText.Render(input.Text, "markdown", invitation: input.Invitation) })

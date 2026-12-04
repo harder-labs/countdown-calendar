@@ -11,7 +11,8 @@ public sealed record DraftVersions(string? Revision, string? PublishedRevision);
 public sealed record DraftMetadata(string? Revision, string? PublishedRevision, IReadOnlyDictionary<string, int[]> FrozenDays);
 public sealed record DraftDayChange(string RecipientId, int Day, DayDefinition Definition);
 public sealed record PatchDraftRequest(string? Revision, IReadOnlyList<string> AddedRecipients, IReadOnlyList<DraftDayChange> Days, Dictionary<string, GiftAssignment?> Gifts);
-public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision);
+public sealed record PublishDraftRequest(string? Revision, string? PublishedRevision, string? RecipientId = null);
+public sealed record DiscardRecipientDraftRequest(string? Revision, string? PublishedRevision, string RecipientId);
 public sealed record CalendarHero(string Tagline, string Title, string Accent, string Description)
 {
     public static CalendarHero Default { get; } = new("A little joy behind every door", "The December", "Countdown", "Twenty-four days of small surprises, warm wishes, and a little winter magic.");
@@ -230,15 +231,56 @@ public sealed class PrivateContent(BlobDocuments blobs, PrivateAccounts accounts
         if (draft is null || draft.ETag.ToString() != request.Revision) throw new StorageConflictException();
         var previous = await Published(ct);
         if (previous?.Revision != request.PublishedRevision) throw new StorageConflictException();
-        await ValidatePublication(draft.Value, ct);
-        if (previous is not null) await ProtectProgress(previous.Content, draft.Value, ct);
+        var publication = draft.Value;
+        if (request.RecipientId is { } recipientId)
+        {
+            if (!PrivateAccounts.ValidId(recipientId) || !draft.Value.Season.Calendars.Any(c => c.RecipientId == recipientId))
+                throw new CalendarRuleException("Select a calendar to publish.");
+            var current = previous?.Content ?? new SeasonPublication(new Season(1, options.Year, []), new());
+            publication = ReplaceRecipient(current, draft.Value, recipientId);
+        }
+        await ValidatePublication(publication, ct);
+        if (previous is not null) await ProtectProgress(previous.Content, publication, ct);
         // A newer draft save may occur while validating; don't publish an older saved revision.
         var latest = await blobs.Read<SeasonPublication>("content", draftKey, ct);
         if (latest?.ETag != draft.ETag) throw new StorageConflictException();
-        var revision = await blobs.WriteVersion("content", publicationKey, draft.Value, previous?.ETag, ct) ?? throw new StorageConflictException();
-        var published = new PublishedSnapshot(draft.Value, revision.ToString(), revision);
-        publicationCache = new(draft.Value, revision);
+        var revision = await blobs.WriteVersion("content", publicationKey, publication, previous?.ETag, ct) ?? throw new StorageConflictException();
+        var published = new PublishedSnapshot(publication, revision.ToString(), revision);
+        publicationCache = new(publication, revision);
         return new(draft.Value, draft.ETag.ToString(), published.Revision, EditableDays(published));
+    }
+
+    // Copy only the chosen recipient's calendar and gifts. Other recipients'
+    // draft or published content is never affected by a scoped operation.
+    private static SeasonPublication ReplaceRecipient(SeasonPublication destination, SeasonPublication source, string recipientId)
+    {
+        var calendars = destination.Season.Calendars.Where(c => c.RecipientId != recipientId).ToList();
+        if (source.Season.Calendars.SingleOrDefault(c => c.RecipientId == recipientId) is { } replacement)
+        {
+            var index = destination.Season.Calendars.ToList().FindIndex(c => c.RecipientId == recipientId);
+            calendars.Insert(index < 0 ? calendars.Count : index, replacement);
+        }
+        var gifts = destination.Gifts.Where(g => g.Value?.RecipientId != recipientId).ToDictionary(g => g.Key, g => g.Value);
+        foreach (var (key, gift) in source.Gifts.Where(g => g.Value?.RecipientId == recipientId))
+            if (!gifts.TryAdd(key, gift)) throw new CalendarRuleException("A gift reference is already used by another recipient.");
+        return new(destination.Season with { Calendars = calendars }, gifts);
+    }
+
+    public async Task<DraftSnapshot> DiscardRecipientDraft(DiscardRecipientDraftRequest request, CancellationToken ct)
+    {
+        if (!PrivateAccounts.ValidId(request.RecipientId)) throw new CalendarRuleException("Select a recipient.");
+        await editLock.WaitAsync(ct);
+        try
+        {
+            var draft = await blobs.Read<SeasonPublication>("content", draftKey, ct);
+            var previous = await Published(ct);
+            if (draft?.ETag.ToString() != request.Revision || previous?.Revision != request.PublishedRevision)
+                throw new StorageConflictException();
+            if (draft is null) return await Draft(ct);
+            var published = previous?.Content ?? new SeasonPublication(new Season(1, options.Year, []), new());
+            return await SaveCore(new(ReplaceRecipient(draft.Value, published, request.RecipientId), request.Revision), ct);
+        }
+        finally { editLock.Release(); }
     }
 
     public async Task<PrivateCalendarDay?> Preview(PreviewRequest input, CancellationToken ct)
